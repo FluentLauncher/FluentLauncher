@@ -17,7 +17,7 @@ var Icon []byte
 //go:embed tray.png
 var TrayIcon []byte
 
-//go:embed mygo-sqlite3.dll
+//go:embed Sqlitecore.dll
 var sqliteLibrary []byte
 
 // SQLiteLibrary extracts the pinned runtime to a content-addressed user cache.
@@ -25,7 +25,7 @@ var sqliteLibrary []byte
 func SQLiteLibrary(cache string) (string, error) {
 	digest := sha256.Sum256(sqliteLibrary)
 	dir := filepath.Join(cache, "sqlite", fmt.Sprintf("%x", digest))
-	path := filepath.Join(dir, "mygo-sqlite3.dll")
+	path := filepath.Join(dir, "Sqlitecore.dll")
 	if data, err := os.ReadFile(path); err == nil && sha256.Sum256(data) == digest {
 		return path, nil
 	}

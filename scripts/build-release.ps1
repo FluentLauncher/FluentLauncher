@@ -52,9 +52,9 @@ try {
     # Verify the embedded DLL against the manifest in the pinned MyGo module.
     $mygoModule = go list -m -f '{{.Dir}}' github.com/egoist/mygo
     if ($LASTEXITCODE -ne 0) { throw 'Cannot locate pinned MyGo module' }
-    $nativeManifest = Get-Content -Raw -LiteralPath (Join-Path $mygoModule 'plugins/sqlite/mygo-plugin.json') | ConvertFrom-Json
+    $nativeManifest = Get-Content -Raw -LiteralPath (Join-Path $mygoModule 'plugins/sqlite/internal/sqlitecore/mygo-plugin.json') | ConvertFrom-Json
     $expectedHash = $nativeManifest.libraries[0].files.'windows-amd64'.sha256
-    $actualHash = (Get-FileHash -LiteralPath internal/bundled/mygo-sqlite3.dll -Algorithm SHA256).Hash
+    $actualHash = (Get-FileHash -LiteralPath internal/bundled/Sqlitecore.dll -Algorithm SHA256).Hash
     if ($actualHash -ne $expectedHash) { throw 'Embedded SQLite DLL does not match pinned MyGo; refresh the runtime before releasing' }
     go tool mygo build -platform windows/amd64 -skip-installer -o build/release
     if ($LASTEXITCODE -ne 0) { throw 'MyGo release build failed' }
@@ -76,7 +76,7 @@ try {
         }
     }
     # SQLite is embedded; no official plugin files exist in the main repo.
-    foreach ($sidecarName in @('mygo-sqlite3.dll')) {
+    foreach ($sidecarName in @('Sqlitecore.dll', 'mygo-sqlite3.dll')) {
         $sidecar = [IO.Path]::GetFullPath((Join-Path $output $sidecarName))
         if (-not $sidecar.StartsWith([IO.Path]::GetFullPath($output) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Sidecar path outside release output'

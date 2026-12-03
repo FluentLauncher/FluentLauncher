@@ -29,6 +29,7 @@ func TestSingleExecutableUpdateSignature(t *testing.T) {
 		}
 	}
 	write("FluentLauncher.exe", []byte("MZ executable"))
+	write("Sqlitecore.dll", []byte("must not ship beside the EXE"))
 	write("mygo-sqlite3.dll", []byte("must not ship beside the EXE"))
 	write("update-windows-amd64.json", []byte(`{"version":"1.2.3","url":"https://example.com/archive.tar.gz","notes":"Notes"}`))
 	if err := repack(dir); err != nil {

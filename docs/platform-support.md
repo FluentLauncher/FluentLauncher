@@ -4,7 +4,7 @@
 
 ## 框架能力
 
-项目使用 Go 1.27.3 和固定版本的 [MyGo v0.7.4](https://github.com/egoist/mygo/tree/v0.7.4)。该版本支持 Windows、macOS、Linux 的原生 UI 与平台构建。框架具备跨平台能力，但应用直接调用的 Windows API、运行库和系统功能需要分别适配。
+项目使用 Go 1.27.3 和固定版本的 [MyGo v0.11.1](https://github.com/egoist/mygo/tree/v0.11.1)。该版本支持 Windows、macOS、Linux 的原生 UI 与平台构建。框架具备跨平台能力，但应用直接调用的 Windows API、运行库和系统功能需要分别适配。
 
 ## 本项目需要适配的部分
 
@@ -16,7 +16,7 @@
 | 已开窗口与材质 | EnumWindows、Windows 模糊和壁纸接口 | 提供平台实现，缺少能力时隐藏相应选项或采用明确的基础外观 |
 | 屏幕边缘调音量 | Windows 鼠标钩子、Core Audio | 分别评估 macOS 权限、Linux X11 / Wayland 输入限制和音频接口 |
 | 插件宿主与目录 | Windows 专用进程客户端、Job Object；目录选择固定 `windows-amd64` 包 | 通用协议可复用；适配进程启动和进程树回收，按系统和架构选择插件包；官方插件同步构建 |
-| 数据与 SQLite | `%LOCALAPPDATA%`；嵌入 `mygo-sqlite3.dll` | 使用平台数据目录；按系统和架构提供 SQLite 动态库，或采用已验证的运行库加载方式 |
+| 数据与 SQLite | `%LOCALAPPDATA%`；嵌入 `Sqlitecore.dll` | 使用平台数据目录；按系统和架构提供 SQLite 动态库，或采用已验证的运行库加载方式 |
 | 发布与更新 | `scripts/build-release.ps1` 和 Actions 固定 Windows x64 | 增加目标平台构建、包格式和更新清单；macOS 正式分发还需处理签名、公证与权限 |
 
 `internal/app/app.go` 当前直接导入多处 `internal/winapi` 包，这些包及插件宿主带 Windows 构建约束；将构建目标改成 `darwin` / `linux` 时，应用尚无对应实现可链接。因此现在不能把现有 Windows 版本直接重新打包为 macOS / Linux 应用。

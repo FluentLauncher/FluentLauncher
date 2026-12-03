@@ -116,36 +116,29 @@ func (a *App) resultsArea(c *ui.Context, theme *ui.Theme) {
 	a.list.Selected = nil
 	a.list.Key = func(i int) any { return a.results[i].Entry.ID }
 	a.list.Label = func(i int) string { return a.results[i].Entry.Title }
-	// The list paints the chosen row itself, in the theme's accent and accent
-	// text. A theme for its rows where the accent is a tint and the text the
-	// ordinary one keeps that row translucent, like the window around it,
-	// instead of a solid blue plate that ignores the theme's colors.
-	rowTheme := *theme
-	rowTheme.Accent = selectionTint(theme)
-	rowTheme.AccentText = theme.Text
-	ui.Themed(c, &rowTheme).Grow(1).Background(ui.Transparent).Children(func() {
-		ui.List(c, &a.list, len(a.results), func(i int) { a.row(c, theme, i) }).Focusable().Grow(1).Padding(6).HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputKeyDown {
-				for _, id := range []string{"search.dismiss", "search.execute", "search.next", "search.previous", "search.actions"} {
-					if a.matchesShortcut(id, ev.Mods, ev.Key) {
-						a.runSearchCommand(id)
-						return true
-					}
+	// Without Selected the list paints no chosen row; a.row draws the
+	// translucent selectionTint itself, so the theme needs no override.
+	ui.List(c, &a.list, len(a.results), func(i int) { a.row(c, theme, i) }).Focusable().Grow(1).Padding(6).HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputKeyDown {
+			for _, id := range []string{"search.dismiss", "search.execute", "search.next", "search.previous", "search.actions"} {
+				if a.matchesShortcut(id, ev.Mods, ev.Key) {
+					a.runSearchCommand(id)
+					return true
 				}
 			}
-			return false
-		}).Children(func() {
-			if len(a.results) == 0 {
-				message := locales.PanelEmptySearch()
-				if strings.TrimSpace(a.query) == "" {
-					message = locales.PanelEmptyQuery()
-				}
-				if a.loading.Load() {
-					message = locales.PanelLoading()
-				}
-				ui.Text(c, message).TextColor(theme.TextMuted).Padding(16)
+		}
+		return false
+	}).Children(func() {
+		if len(a.results) == 0 {
+			message := locales.PanelEmptySearch()
+			if strings.TrimSpace(a.query) == "" {
+				message = locales.PanelEmptyQuery()
 			}
-		})
+			if a.loading.Load() {
+				message = locales.PanelLoading()
+			}
+			ui.Text(c, message).TextColor(theme.TextMuted).Padding(16)
+		}
 	})
 }
 

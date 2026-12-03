@@ -34,9 +34,7 @@ import (
 	"fluentlauncher/internal/winapi/apps"
 	"fluentlauncher/internal/winapi/everything"
 	"fluentlauncher/internal/winapi/glass"
-	"fluentlauncher/internal/winapi/monitor"
 	"fluentlauncher/internal/winapi/sysinfo"
-	"fluentlauncher/internal/winapi/teardown"
 	"fluentlauncher/internal/winapi/volume"
 	"fluentlauncher/internal/winapi/windowlist"
 	"fluentlauncher/locales"
@@ -204,7 +202,7 @@ func Run() (runErr error) {
 	if err != nil {
 		return err
 	}
-	if err := os.Setenv("MYGO_SQLITE_LIBRARY", library); err != nil {
+	if err := os.Setenv("MYGO_NATIVE_SQLITECORE", library); err != nil {
 		return err
 	}
 	mygo.App.SetName("FluentLauncher")
@@ -223,11 +221,6 @@ func Run() (runErr error) {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.close() })
-	// MyGo 0.7.4 leaves its hidden app window alive when the process exits. An
-	// input method that parented a window to it (Doubao IME does) destroys that
-	// window while DLLs unload, which calls back into Go inside ExitProcess and
-	// hangs the process: after an update the old instance stayed behind.
-	mygo.App.OnQuit(func() { teardown.DestroyThreadWindows("MyGo") })
 	mygo.App.WhenReady(a.ready)
 	return mygo.App.Run()
 }
@@ -638,23 +631,23 @@ func (a *App) positionPanelSize(width, height int, anchorX, anchorY float64) {
 	if a.panel == nil {
 		return
 	}
-	// Placed in physical pixels: MyGo converts SetBounds with the DPI of the
-	// monitor the panel is on now, so a DIP rectangle of a monitor at another
-	// scale opened it in the wrong place once after every monitor change.
-	target := monitor.AtCursor
+	// MyGo 0.11 maps every monitor into one DIP space without overlaps, and
+	// SetBounds converts with the scale of the monitor the rectangle is on,
+	// so a work area in DIPs places the panel right across mixed scales.
+	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	if a.settings.Placement == settings.PlacementPrimaryScreen {
-		target = monitor.Primary
+		display = mygo.Screen.PrimaryDisplay()
 	}
-	mygo.RunOnMain(func() {
-		area, err := target()
-		if err == nil {
-			rect := layout.Calculate(area.Work, area.Scale, float64(width), float64(height), &layout.Anchor{X: anchorX, Y: anchorY})
-			err = monitor.Place(a.panel.NativeHandle(), rect)
-		}
-		if err != nil {
-			slog.Warn("panel_placement_failed", "error", err)
-		}
-	})
+	work := display.WorkArea
+	if work.Width <= 0 || work.Height <= 0 {
+		work = mygo.Rectangle{X: a.workArea.X, Y: a.workArea.Y, Width: a.workArea.Width, Height: a.workArea.Height}
+	}
+	if work.Width <= 0 || work.Height <= 0 {
+		return
+	}
+	rect := layout.Calculate(layout.WorkArea{X: work.X, Y: work.Y, Width: work.Width, Height: work.Height},
+		1, float64(width), float64(height), &layout.Anchor{X: anchorX, Y: anchorY})
+	a.panel.SetBounds(mygo.Rectangle{X: rect.X, Y: rect.Y, Width: rect.Width, Height: rect.Height})
 }
 
 // previewPanelSize applies the draft size to the panel while the settings
@@ -692,18 +685,13 @@ func (a *App) rememberPanelAnchor() {
 	if a.panel == nil || (a.settingsWin != nil && a.settingsWin.IsVisible()) {
 		return
 	}
-	// Physical pixels, as positionPanelSize places it: DIP bounds of monitors
-	// at different scales overlap and could name the wrong monitor.
-	area, bounds, err := monitor.OfWindow(a.panel.NativeHandle())
-	if err != nil {
-		slog.Warn("panel_anchor_failed", "error", err)
-		return
-	}
-	work := area.Work
+	bounds := a.panel.Bounds()
+	work := mygo.Screen.DisplayMatching(bounds).WorkArea
 	if bounds.Width <= 0 || bounds.Height <= 0 || work.Width <= 0 || work.Height <= 0 {
 		return
 	}
-	anchor := layout.Capture(work, bounds.X, bounds.Y, bounds.Width, bounds.Height)
+	anchor := layout.Capture(layout.WorkArea{X: work.X, Y: work.Y, Width: work.Width, Height: work.Height},
+		bounds.X, bounds.Y, bounds.Width, bounds.Height)
 	// A move of a few pixels is the rounding of a placement, not the user
 	// dragging the panel: do not rewrite the settings for it.
 	if math.Abs(anchor.X-a.settings.AnchorX) < 0.002 && math.Abs(anchor.Y-a.settings.AnchorY) < 0.002 {

@@ -1,8 +1,6 @@
 # MyGo 上游 issue 草稿：Windows 下进程退出时挂死
 
-状态：已提交为 [egoist/mygo#1896](https://github.com/egoist/mygo/issues/1896)，由 [#1897](https://github.com/egoist/mygo/pull/1897)（2026-11-15 合并）修复，等待发布：截至 2026-11-16 最新正式版 `v0.9.1` 早于该修复，尚不包含。分隔线以下是提交时的英文正文。
-
-本项目的规避方式见 `internal/winapi/teardown` 和 `internal/app/app.go` 里的 `OnQuit`（提交 `4a69786`）。升级到包含 #1897 的 MyGo 正式版后移除；从当前的 `v0.7.4` 跨越多个版本，升级需单独验证构建、窗口、输入法和更新后重启。
+状态：已提交为 [egoist/mygo#1896](https://github.com/egoist/mygo/issues/1896)，由 [#1897](https://github.com/egoist/mygo/pull/1897)（2026-11-15 合并）修复。项目已将 MyGo 升级至 `v0.11.1`（包含 `Backend.Exiting` 修复），并移除 `internal/winapi/teardown` 及 `internal/app/app.go` 中的 `OnQuit` 规避（原引入提交 `4a69786`）。分隔线以下是提交时的英文正文留档。
 
 ---
 

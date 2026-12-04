@@ -11,7 +11,7 @@
 | 部分 | 当前实现 | 其他平台需要的工作 |
 | --- | --- | --- |
 | 搜索、匹配、界面 | `internal/core/search` 与 `internal/app` 的 MyGo 视图 | 复用通用逻辑与视图，调整平台按键、路径判断和文案；在目标平台验收字体、输入法与焦点 |
-| 应用发现与启动 | `internal/winapi/apps`，开始菜单、`.lnk`、ShellExecute、runas | macOS 发现 `.app` 并启动应用；Linux 解析 `.desktop`；管理员操作按平台提供或隐藏 |
+| 应用发现与启动 | `internal/winapi/apps`，开始菜单、`.lnk`、以 shell 为父进程的 create/launch、runas | macOS 发现 `.app` 并启动应用；Linux 解析 `.desktop`；管理员操作按平台提供或隐藏 |
 | 系统功能与文件搜索 | Windows 设置 URI、控制面板与 Everything | 按平台提供目录；不支持 Everything 的平台保留目录文件索引 |
 | 已开窗口与材质 | EnumWindows、Windows 模糊和壁纸接口 | 提供平台实现，缺少能力时隐藏相应选项或采用明确的基础外观 |
 | 屏幕边缘调音量 | Windows 鼠标钩子、Core Audio | 分别评估 macOS 权限、Linux X11 / Wayland 输入限制和音频接口 |

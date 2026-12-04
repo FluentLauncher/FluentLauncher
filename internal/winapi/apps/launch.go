@@ -81,6 +81,21 @@ func Launch(ctx context.Context, entry model.Entry, action model.EntryAction) mo
 	if runAs && !model.CanRunElevated(entry) {
 		return model.Outcome{Error: locales.LaunchRunAsAppsOnly()}
 	}
+	// A program of its own starts under the shell's process, the way the
+	// desktop starts it, instead of as a child of the launcher.
+	if !runAs {
+		if program, arguments, directory, ok := directProgram(entry); ok {
+			err := startDetached(program, arguments, directory)
+			if err == nil {
+				return model.Outcome{Succeeded: true}
+			}
+			// Only the shell can put a program that demands elevation behind
+			// a UAC prompt: its "runas" verb.
+			if !errors.Is(err, windows.ERROR_ELEVATION_REQUIRED) {
+				return model.Outcome{Error: err.Error()}
+			}
+		}
+	}
 	if entry.Kind == model.URL {
 		if err := mygo.Shell.OpenExternal(entry.LaunchTarget); err != nil {
 			return model.Outcome{Error: err.Error()}

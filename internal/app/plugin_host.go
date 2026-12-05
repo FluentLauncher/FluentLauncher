@@ -76,7 +76,7 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 	if !declared {
 		return nil, serviceError("not_declared", "host service was not declared by this plugin: "+name)
 	}
-	if !interactive && (name == "launcher.show" || name == "launcher.hide" || strings.HasPrefix(name, "dialogs.") || strings.HasPrefix(name, "shell.")) {
+	if !interactive && (name == "launcher.show" || name == "launcher.hide" || name == "view.open" || strings.HasPrefix(name, "dialogs.") || strings.HasPrefix(name, "shell.")) {
 		return nil, serviceError("interaction_required", "call this service from an explicit command or action")
 	}
 	var result any = map[string]any{}
@@ -212,6 +212,40 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 			}
 			err = mygo.Shell.OpenExternal(request.Target)
 		}
+	case "view.open":
+		var request struct {
+			ViewID   string            `json:"viewId"`
+			Params   map[string]string `json:"params"`
+			Detached bool              `json:"detached"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.ViewID) == "" || len(request.ViewID) > 200 {
+			return nil, invalidServiceParams()
+		}
+		err = h.onUI(ctx, func() error {
+			h.app.openPluginView(h.registration.Manifest.ID, request.ViewID, request.Params, request.Detached)
+			return nil
+		})
+	case "view.update":
+		var request struct {
+			SessionID string             `json:"sessionId"`
+			View      protocol.ViewModel `json:"view"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.SessionID) == "" {
+			return nil, invalidServiceParams()
+		}
+		err = h.onUI(ctx, func() error {
+			return h.app.applyHostViewUpdate(h.registration.Manifest.ID, request.SessionID, request.View)
+		})
+	case "view.close":
+		var request struct {
+			SessionID string `json:"sessionId"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.SessionID) == "" {
+			return nil, invalidServiceParams()
+		}
+		err = h.onUI(ctx, func() error {
+			return h.app.applyHostViewClose(h.registration.Manifest.ID, request.SessionID)
+		})
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {

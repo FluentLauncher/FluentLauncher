@@ -32,10 +32,11 @@ type session struct {
 	// dropped counts results the launcher refused because they broke the
 	// protocol, and dropNote keeps the first reason, which is what a plugin
 	// author needs to see when a plugin "returns nothing".
-	dropped   int
-	dropNote  string
-	idle      *time.Timer
-	idleEpoch uint64
+	dropped     int
+	dropNote    string
+	activeViews map[string]bool
+	idle        *time.Timer
+	idleEpoch   uint64
 }
 
 // runtimeState is what survives a plugin process: the last numbers it
@@ -61,6 +62,7 @@ type Manager struct {
 	replacing         map[string]bool
 	commandActive     map[string]bool
 	onCommandsChanged func()
+	onSessionClosed   func(pluginID string)
 	theme             *protocol.Theme
 	hostFactory       func(protocol.Registration) HostProvider
 }
@@ -82,6 +84,11 @@ func (m *Manager) newClient(registration protocol.Registration) *Client {
 }
 
 func (m *Manager) OnCommandsChanged(fn func()) { m.mu.Lock(); m.onCommandsChanged = fn; m.mu.Unlock() }
+func (m *Manager) OnSessionClosed(fn func(string)) {
+	m.mu.Lock()
+	m.onSessionClosed = fn
+	m.mu.Unlock()
+}
 func (m *Manager) commandsChanged() {
 	m.mu.Lock()
 	fn := m.onCommandsChanged
@@ -463,6 +470,117 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginID, commandID string
 	return err
 }
 
+// OpenView starts the plugin on demand and opens a declarative view session.
+func (m *Manager) OpenView(ctx context.Context, pluginID string, req protocol.ViewOpenRequest) (protocol.ViewModel, error) {
+	sess, timeout, err := m.acquireViewSession(pluginID, true)
+	if err != nil {
+		return protocol.ViewModel{}, err
+	}
+	view, err := sess.client.OpenView(ctx, req, timeout)
+	m.mu.Lock()
+	sess.busy--
+	if err == nil {
+		if sess.activeViews == nil {
+			sess.activeViews = map[string]bool{}
+		}
+		sess.activeViews[req.SessionID] = true
+		sess.failures = 0
+	}
+	m.scheduleIdleLocked(pluginID, sess)
+	m.mu.Unlock()
+	return view, err
+}
+
+// SendViewEvent delivers a user interaction event to an active plugin view session.
+func (m *Manager) SendViewEvent(ctx context.Context, pluginID string, event protocol.ViewEvent) (protocol.ViewEventResult, error) {
+	sess, timeout, err := m.acquireViewSession(pluginID, false)
+	if err != nil {
+		return protocol.ViewEventResult{}, err
+	}
+	res, err := sess.client.SendViewEvent(ctx, event, timeout)
+	m.mu.Lock()
+	sess.busy--
+	if err == nil && res.Close {
+		delete(sess.activeViews, event.SessionID)
+	}
+	m.scheduleIdleLocked(pluginID, sess)
+	m.mu.Unlock()
+	return res, err
+}
+
+// CloseView ends an active plugin view session and releases idle hold.
+func (m *Manager) CloseView(ctx context.Context, pluginID, sessionID string) {
+	m.mu.Lock()
+	sess := m.sessions[pluginID]
+	if sess == nil {
+		m.mu.Unlock()
+		return
+	}
+	delete(sess.activeViews, sessionID)
+	sess.busy++
+	m.mu.Unlock()
+	_ = sess.client.CloseView(ctx, sessionID)
+	m.mu.Lock()
+	sess.busy--
+	m.scheduleIdleLocked(pluginID, sess)
+	m.mu.Unlock()
+}
+
+// Registration returns the installed registration for pluginID, if present.
+func (m *Manager) Registration(pluginID string) (protocol.Registration, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.installed {
+		if r.Manifest.ID == pluginID {
+			return r, true
+		}
+	}
+	return protocol.Registration{}, false
+}
+
+func (m *Manager) acquireViewSession(pluginID string, allowStart bool) (*session, time.Duration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.disposed || m.replacing[pluginID] {
+		return nil, 0, errors.New(locales.PluginProcessRecycled())
+	}
+	if !containsFold(m.options.EnabledIDs, pluginID) {
+		return nil, 0, errors.New(locales.PluginDisabledExecute(pluginID))
+	}
+	var registration protocol.Registration
+	found := false
+	for _, installed := range m.installed {
+		if installed.Manifest.ID == pluginID {
+			registration = installed
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, 0, fmt.Errorf("unknown plugin: %s", pluginID)
+	}
+	sess := m.sessions[pluginID]
+	if sess == nil {
+		if !allowStart {
+			return nil, 0, errors.New(locales.PluginProcessRecycled())
+		}
+		if len(m.sessions) >= m.options.MaxActiveProcesses {
+			return nil, 0, errors.New(locales.PluginActiveProcessLimit())
+		}
+		sess = &session{client: m.newClient(registration), activeViews: map[string]bool{}}
+		if m.theme != nil {
+			sess.client.SetTheme(*m.theme)
+		}
+		m.sessions[pluginID] = sess
+	}
+	if sess.idle != nil {
+		sess.idle.Stop()
+		sess.idle = nil
+	}
+	sess.busy++
+	return sess, time.Duration(m.options.QueryTimeoutMs) * time.Millisecond, nil
+}
+
 // Statuses returns one row per installed plugin, in package order, including
 // the plugins whose process is not running: those keep the numbers they last
 // reported. The settings page draws these rows, so the call takes the
@@ -568,7 +686,7 @@ func (m *Manager) Dispose() {
 
 func (m *Manager) scheduleIdleLocked(id string, session *session) {
 	session.idleEpoch++
-	if session.busy != 0 || m.disposed {
+	if session.busy != 0 || len(session.activeViews) > 0 || m.disposed {
 		return
 	}
 	seconds := m.options.IdleSeconds
@@ -584,7 +702,7 @@ func (m *Manager) scheduleIdleLocked(id string, session *session) {
 
 func (m *Manager) recycleIdle(id string, sess *session, epoch uint64) {
 	m.mu.Lock()
-	if m.sessions[id] != sess || sess.busy != 0 || m.disposed || epoch != sess.idleEpoch {
+	if m.sessions[id] != sess || sess.busy != 0 || len(sess.activeViews) > 0 || m.disposed || epoch != sess.idleEpoch {
 		m.mu.Unlock()
 		return
 	}
@@ -601,7 +719,7 @@ func (m *Manager) recycleIdle(id string, sess *session, epoch uint64) {
 		m.mu.Unlock()
 		return
 	}
-	if (err == nil && active) || sess.busy != 0 || epoch != sess.idleEpoch {
+	if (err == nil && active) || sess.busy != 0 || len(sess.activeViews) > 0 || epoch != sess.idleEpoch {
 		m.scheduleIdleLocked(id, sess)
 		m.mu.Unlock()
 		return
@@ -641,6 +759,12 @@ func (m *Manager) closeSession(item detached, record bool) {
 		return
 	}
 	item.session.client.Close()
+	m.mu.Lock()
+	cb := m.onSessionClosed
+	m.mu.Unlock()
+	if cb != nil {
+		cb(item.id)
+	}
 	if !record {
 		return
 	}
@@ -713,6 +837,11 @@ func validateAction(action protocol.Action) (string, bool) {
 	switch action.Kind {
 	case protocol.KindCopyText, protocol.KindInvoke:
 		return "", true
+	case protocol.KindOpenView:
+		if strings.TrimSpace(action.Value) != "" {
+			return "", true
+		}
+		return locales.PluginValidateActionKind(action.Kind), false
 	case protocol.KindOpenURL:
 		if strings.HasPrefix(action.Value, "http://") || strings.HasPrefix(action.Value, "https://") {
 			return "", true

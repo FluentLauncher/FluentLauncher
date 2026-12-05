@@ -7,6 +7,7 @@ import (
 	"fluentlauncher/internal/core/model"
 	"fluentlauncher/internal/core/search"
 	"fluentlauncher/internal/core/settings"
+	"fluentlauncher/internal/plugin/protocol"
 	"fluentlauncher/internal/winapi/apps"
 	"fluentlauncher/locales"
 	"github.com/egoist/mygo"
@@ -308,6 +309,20 @@ func (a *App) executePluginAction(entry model.Entry, action model.Action) {
 				}
 			})
 		}()
+		return
+	case protocol.KindOpenView:
+		if a.plugins == nil {
+			a.notice = locales.PanelPluginRuntimeDisabled()
+			a.panel.Update(func() {})
+			return
+		}
+		parsed := protocol.ParseOpenViewAction(action.Value)
+		if parsed.ViewID == "" {
+			a.notice = locales.PanelPluginActionUnsupported()
+			a.panel.Update(func() {})
+			return
+		}
+		a.openPluginView(entry.PluginID, parsed.ViewID, parsed.Params, parsed.Detached)
 		return
 	case "invoke":
 		if a.plugins == nil {

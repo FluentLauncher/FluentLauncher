@@ -31,6 +31,10 @@ func (a *App) view(c *ui.Context) {
 		a.drawShell(c, &theme, func() { a.drawActions(c, &theme) })
 		return
 	}
+	if a.panelView != nil {
+		a.drawShell(c, &theme, func() { a.drawPluginView(c, &theme, a.panelView, false) })
+		return
+	}
 	if a.pendingOpen {
 		a.pendingOpen = false
 		a.executeSelected(model.Open)

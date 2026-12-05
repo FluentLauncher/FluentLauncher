@@ -84,6 +84,11 @@ func (a *App) loadBackground(theme settings.ThemeSettings) {
 			if a.workspaceWin != nil {
 				a.workspaceWin.Invalidate()
 			}
+			for _, sess := range a.pluginWins {
+				if sess.win != nil {
+					sess.win.Invalidate()
+				}
+			}
 		})
 	}()
 }

@@ -221,6 +221,86 @@ func (c *Client) ExecuteCommand(ctx context.Context, commandID string, timeout t
 	return nil
 }
 
+func (c *Client) OpenView(ctx context.Context, req protocol.ViewOpenRequest, timeout time.Duration) (protocol.ViewModel, error) {
+	if err := c.lock(ctx); err != nil {
+		return protocol.ViewModel{}, err
+	}
+	defer func() { <-c.opGate }()
+	if err := c.startLocked(ctx); err != nil {
+		c.fail(err, ctx)
+		return protocol.ViewModel{}, err
+	}
+	if !containsFold(c.capabilities, "views.v1") {
+		err := fmt.Errorf("plugin %s does not support views.v1; update the plugin", c.id)
+		c.fail(err, ctx)
+		return protocol.ViewModel{}, err
+	}
+	c.interactive.Store(true)
+	defer c.interactive.Store(false)
+	timeout = max(timeout, 10*time.Second)
+	raw, err := c.requestLocked(ctx, "openView", reqExecute, req, timeout)
+	if err != nil {
+		c.fail(err, ctx)
+		return protocol.ViewModel{}, err
+	}
+	var view protocol.ViewModel
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return protocol.ViewModel{}, fmt.Errorf("invalid plugin view payload: %w", err)
+	}
+	c.statsMu.Lock()
+	c.stats.LastUsed = time.Now()
+	c.stats.Error = ""
+	c.statsMu.Unlock()
+	return view, nil
+}
+
+func (c *Client) SendViewEvent(ctx context.Context, event protocol.ViewEvent, timeout time.Duration) (protocol.ViewEventResult, error) {
+	if err := c.lock(ctx); err != nil {
+		return protocol.ViewEventResult{}, err
+	}
+	defer func() { <-c.opGate }()
+	if err := c.startLocked(ctx); err != nil {
+		c.fail(err, ctx)
+		return protocol.ViewEventResult{}, err
+	}
+	if !containsFold(c.capabilities, "views.v1") {
+		return protocol.ViewEventResult{}, fmt.Errorf("plugin %s does not support views.v1", c.id)
+	}
+	c.interactive.Store(true)
+	defer c.interactive.Store(false)
+	if c.hostReady.Load() {
+		timeout = max(timeout, 2*time.Minute)
+	} else {
+		timeout = max(timeout, 15*time.Second)
+	}
+	raw, err := c.requestLocked(ctx, "viewEvent", reqExecute, event, timeout)
+	if err != nil {
+		c.fail(err, ctx)
+		return protocol.ViewEventResult{}, err
+	}
+	var res protocol.ViewEventResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return protocol.ViewEventResult{}, fmt.Errorf("invalid plugin view event response: %w", err)
+	}
+	c.statsMu.Lock()
+	c.stats.LastUsed = time.Now()
+	c.stats.Error = ""
+	c.statsMu.Unlock()
+	return res, nil
+}
+
+func (c *Client) CloseView(ctx context.Context, sessionID string) error {
+	if err := c.lock(ctx); err != nil {
+		return err
+	}
+	defer func() { <-c.opGate }()
+	if c.cmd == nil || !containsFold(c.capabilities, "views.v1") {
+		return nil
+	}
+	_, err := c.requestLocked(ctx, "closeView", reqExecute, protocol.ViewCloseRequest{SessionID: sessionID}, 2*time.Second)
+	return err
+}
+
 // HasActivity never starts a process. Older plugins retain the original idle
 // policy; capable plugins may keep live UI until their last window is closed.
 func (c *Client) HasActivity(ctx context.Context) (bool, error) {

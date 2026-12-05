@@ -70,6 +70,9 @@ type App struct {
 	panel          *mygo.Window
 	settingsWin    *mygo.Window
 	workspaceWin   *mygo.Window
+	panelView      *pluginViewSession
+	pluginWins     map[string]*pluginViewSession
+	viewSeq        atomic.Uint64
 	workspaceName  string
 	workspaceSteps []settings.WorkspaceStep
 	tray           *mygo.Tray
@@ -287,6 +290,7 @@ func (a *App) ready() {
 	a.plugins = plugin.NewManager()
 	a.pluginData = hostservices.NewStore(a.dataDir)
 	a.plugins.SetHostProvider(a.newPluginHost)
+	a.plugins.OnSessionClosed(a.handlePluginStopped)
 	a.official.client = plugin.NewCatalogClient(filepath.Join(a.dataDir, "cache", "official-catalog.json"))
 	// Plugins are only needed at the first query or when the settings page
 	// opens; the directory scan stays off the path to the first frame.
@@ -993,6 +997,11 @@ func (a *App) applyThemeFrom(value settings.ThemeSettings) {
 	if a.settingsWin != nil {
 		a.settingsWin.Update(func() {})
 	}
+	for _, sess := range a.pluginWins {
+		if sess.win != nil {
+			sess.win.Update(func() {})
+		}
+	}
 	a.appliedTheme = value
 	a.syncPluginTheme(value)
 }
@@ -1001,7 +1010,13 @@ func (a *App) applyThemeFrom(value settings.ThemeSettings) {
 // enabling it, and clear the system backdrop before enabling acrylic blur.
 func (a *App) applyBackdrop(value settings.ThemeSettings) {
 	blur := blursBehind(value)
-	for _, win := range []*mygo.Window{a.panel, a.settingsWin, a.workspaceWin} {
+	windows := []*mygo.Window{a.panel, a.settingsWin, a.workspaceWin}
+	for _, sess := range a.pluginWins {
+		if sess.win != nil {
+			windows = append(windows, sess.win)
+		}
+	}
+	for _, win := range windows {
 		if win == nil {
 			continue
 		}
@@ -1378,6 +1393,7 @@ func (a *App) clampToWorkArea(win *mygo.Window) {
 }
 
 func (a *App) close() {
+	a.closeAllPluginViews()
 	a.flushPluginSettings()
 	if a.diagnosticTimer != nil {
 		a.diagnosticTimer.Stop()

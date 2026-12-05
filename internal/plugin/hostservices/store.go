@@ -12,7 +12,7 @@ import (
 	"fluentlauncher/internal/plugin/protocol"
 )
 
-var Names = []string{"ui.notify", "launcher.show", "launcher.hide", "clipboard.readText", "clipboard.writeText", "dialogs.open", "dialogs.save", "settings.get", "settings.set", "context.get", "shell.open", "shell.reveal"}
+var Names = []string{"ui.notify", "launcher.show", "launcher.hide", "clipboard.readText", "clipboard.writeText", "dialogs.open", "dialogs.save", "settings.get", "settings.set", "context.get", "shell.open", "shell.reveal", "view.open", "view.update", "view.close"}
 
 func Version(name string) int {
 	for _, method := range Names {

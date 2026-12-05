@@ -46,6 +46,8 @@ type pluginViewSession struct {
 	searchHandle      ui.Handle
 	inputText         string
 	inputHandle       ui.Handle
+	inlineText        string
+	inlineHandle      ui.Handle
 	dropdownValues    map[string]*string
 	selectableTexts   map[string]*string
 	listState         ui.ListState
@@ -54,6 +56,7 @@ type pluginViewSession struct {
 	detailScroll      ui.ScrollState
 	lastSyncedSearch  string
 	lastSyncedInput   string
+	lastSyncedInline  string
 	needsInitialFocus bool
 }
 
@@ -85,6 +88,10 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 	if prevViewID != vm.ViewID || prevTab != vm.ActiveTab || vm.InputValue != s.lastSyncedInput {
 		s.inputText = vm.InputValue
 		s.lastSyncedInput = vm.InputValue
+	}
+	if prevViewID != vm.ViewID || prevTab != vm.ActiveTab || vm.InlineInputValue != s.lastSyncedInline || vm.InlineInputSubmitID == "" {
+		s.inlineText = vm.InlineInputValue
+		s.lastSyncedInline = vm.InlineInputValue
 	}
 }
 
@@ -264,6 +271,7 @@ func (a *App) detachPanelView() {
 	// Reset widget handles so the new window binds fresh window-scoped handles.
 	sess.searchHandle = ui.Handle{}
 	sess.inputHandle = ui.Handle{}
+	sess.inlineHandle = ui.Handle{}
 	sess.listState = ui.ListState{}
 	sess.detailScroll = ui.ScrollState{}
 	sess.needsInitialFocus = true
@@ -702,6 +710,7 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 		ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).FillHeight().MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().Padding(14, 18).Gap(10).Children(func() {
 				a.drawViewBlocks(c, theme, sess, vm.Blocks)
+				a.drawInlineInputBlock(c, theme, sess)
 			})
 		})
 	})
@@ -750,6 +759,7 @@ func (a *App) drawCardLayout(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 			ui.Column(c).FillWidth().Padding(18, 22).Gap(12).Radius(12).
 				Background(theme.Surface).Border(1, theme.Border).Children(func() {
 				a.drawViewBlocks(c, theme, sess, vm.Blocks)
+				a.drawInlineInputBlock(c, theme, sess)
 			})
 		})
 	})
@@ -963,7 +973,7 @@ func (a *App) drawViewActionButton(c *ui.Context, theme *ui.Theme, sess *pluginV
 }
 
 func (a *App) registerViewButtonShortcuts(c *ui.Context, sess *pluginViewSession) {
-	inputFocused := sess.searchHandle.Focused(c) || sess.inputHandle.Focused(c)
+	inputFocused := sess.searchHandle.Focused(c) || sess.inputHandle.Focused(c) || sess.inlineHandle.Focused(c)
 	collect := func(buttons []protocol.ViewButton) {
 		for _, btn := range buttons {
 			btn := btn
@@ -1078,4 +1088,49 @@ func findViewShortcutButton(vm protocol.ViewModel, shortcut string) string {
 	}
 	return match(vm.FooterActions)
 }
+
+func (a *App) drawInlineInputBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewSession) {
+	vm := sess.view
+	if strings.TrimSpace(vm.InlineInputSubmitID) == "" {
+		return
+	}
+	submitTitle := vm.InlineInputSubmitTitle
+	if submitTitle == "" {
+		submitTitle = "提交"
+	}
+	submitID := vm.InlineInputSubmitID
+
+	ui.Divider(c)
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		if vm.InlineInputLabel != "" {
+			ui.Text(c, vm.InlineInputLabel).FontSize(12).Bold().TextColor(theme.TextMuted)
+		}
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			c.Key("pv-inline-input:" + submitID)
+			in := ui.TextInput(c, &sess.inlineText).Bind(&sess.inlineHandle).Grow(1).
+				Placeholder(vm.InlineInputPlaceholder).Label(vm.InlineInputLabel).OnTextKey(func(k ui.TextKey) bool {
+				if k.Mods == 0 && k.Key == ui.KeyEnter {
+					sess.lastSyncedInline = sess.inlineText
+					a.dispatchPluginViewEvent(sess, protocol.ViewEventAction, submitID, sess.inlineText)
+					return true
+				}
+				return false
+			})
+			_ = in
+			c.Key("pv-inline-submit:" + submitID)
+			btn := ui.ButtonBase(c).Padding(6, 14).Radius(7).Background(theme.Accent).Label(submitTitle)
+			if btn.Hovered() {
+				btn.Background(theme.Accent.Alpha(0.88))
+			}
+			btn.Children(func() {
+				ui.Text(c, submitTitle).FontSize(12).TextColor(theme.AccentText).SingleLine()
+			})
+			if btn.Clicked() {
+				sess.lastSyncedInline = sess.inlineText
+				a.dispatchPluginViewEvent(sess, protocol.ViewEventAction, submitID, sess.inlineText)
+			}
+		})
+	})
+}
+
 

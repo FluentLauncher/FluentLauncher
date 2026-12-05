@@ -17,7 +17,13 @@ import (
 	"fluentlauncher/internal/plugin/hostservices"
 	"fluentlauncher/internal/plugin/protocol"
 	"fluentlauncher/internal/plugin/rpc"
+	"fluentlauncher/internal/winapi/selection"
 )
+
+type mygoClipboard struct{}
+
+func (mygoClipboard) ReadText() string     { return mygo.Clipboard.ReadText() }
+func (mygoClipboard) WriteText(txt string) { mygo.Clipboard.WriteText(txt) }
 
 type pluginHost struct {
 	app          *App
@@ -76,7 +82,7 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 	if !declared {
 		return nil, serviceError("not_declared", "host service was not declared by this plugin: "+name)
 	}
-	if !interactive && (name == "launcher.show" || name == "launcher.hide" || name == "view.open" || strings.HasPrefix(name, "dialogs.") || strings.HasPrefix(name, "shell.")) {
+	if !interactive && (name == "launcher.show" || name == "launcher.hide" || name == "view.open" || name == "context.selection" || strings.HasPrefix(name, "dialogs.") || strings.HasPrefix(name, "shell.")) {
 		return nil, serviceError("interaction_required", "call this service from an explicit command or action")
 	}
 	var result any = map[string]any{}
@@ -117,6 +123,15 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 			return nil, invalidServiceParams()
 		}
 		mygo.Clipboard.WriteText(request.Text)
+	case "context.selection":
+		text, selErr := selection.Capture(ctx, mygoClipboard{})
+		if selErr != nil {
+			err = selErr
+		} else if len(text) > 1<<20 {
+			return nil, serviceError("too_large", "selected text exceeds 1 MiB")
+		} else {
+			return map[string]string{"text": text}, nil
+		}
 	case "launcher.show":
 		var request struct {
 			Query string `json:"query"`

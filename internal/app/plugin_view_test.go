@@ -63,10 +63,14 @@ func TestPluginViewLayoutsRenderWithTester(t *testing.T) {
 			},
 		},
 		{
-			ViewID:     "review",
-			Title:      "生词复习",
-			Layout:     protocol.ViewLayoutCard,
-			Detachable: true,
+			ViewID:                 "review",
+			Title:                  "生词复习",
+			Layout:                 protocol.ViewLayoutCard,
+			Detachable:             true,
+			InlineInputLabel:       "拼写自测",
+			InlineInputPlaceholder: "输入英文单词按回车校验…",
+			InlineInputSubmitID:    "review:spell-check",
+			InlineInputSubmitTitle: "校验拼写",
 			Blocks: []protocol.ViewBlock{
 				{Kind: "heading", Title: "implement", Subtitle: "/ˈɪmplɪmənt/"},
 				{Kind: "buttons", Buttons: []protocol.ViewButton{

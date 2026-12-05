@@ -413,3 +413,34 @@ func TestActionAndPromptRemapping(t *testing.T) {
 		t.Fatal("new prompt confirm failed")
 	}
 }
+
+func TestGlobalPluginCommandDoesNotHidePanel(t *testing.T) {
+	a := newLocalizedApp()
+	a.plugins = plugin.NewManager()
+	t.Cleanup(a.plugins.Dispose)
+
+	hidden := false
+	a.queryCancel = func() { hidden = true }
+	beforeGen := a.queryGeneration.Load()
+
+	// Global invoke commands (e.g. screenshot hotkeys) must keep the launcher
+	// panel visible so the plugin can capture or read from it before stealing focus.
+	a.runPluginCommand(shortcutCommand{
+		Command:       shortcuts.Command{ID: "plugin:official.screenshot:region", Scope: shortcuts.Global, PluginID: "official.screenshot", Available: true},
+		Title:         "区域截图",
+		PluginCommand: protocol.Command{ID: "region", Title: "区域截图", Scope: shortcuts.Global, Activation: "invoke"},
+	})
+	if hidden || a.queryGeneration.Load() != beforeGen {
+		t.Fatalf("global plugin command hid panel prematurely: hidden=%v gen=%d->%d", hidden, beforeGen, a.queryGeneration.Load())
+	}
+
+	// Search-scoped invoke commands triggered inside the search panel still hide it.
+	a.runPluginCommand(shortcutCommand{
+		Command:       shortcuts.Command{ID: "plugin:vendor.tool:run", Scope: shortcuts.Search, PluginID: "vendor.tool", Available: true},
+		Title:         "Run",
+		PluginCommand: protocol.Command{ID: "run", Title: "Run", Scope: shortcuts.Search, Activation: "invoke"},
+	})
+	if !hidden || a.queryGeneration.Load() != beforeGen+1 {
+		t.Fatalf("search-scoped plugin command did not hide panel: hidden=%v gen=%d->%d", hidden, beforeGen, a.queryGeneration.Load())
+	}
+}

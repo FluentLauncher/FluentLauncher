@@ -608,7 +608,9 @@ func (a *App) hidePanel() {
 		a.queryCancel()
 		a.queryGeneration.Add(1)
 	}
-	a.panel.Hide()
+	if a.panel != nil {
+		a.panel.Hide()
+	}
 }
 
 // finishPanel hides the panel after the user acted on a result. The query

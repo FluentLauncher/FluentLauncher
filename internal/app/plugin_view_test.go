@@ -1,6 +1,9 @@
 package app
 
 import (
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -170,5 +173,188 @@ func TestPluginViewListStepAndShortcutLookup(t *testing.T) {
 	}
 	if id := findViewShortcutButton(sess.view, "Ctrl+Enter"); id != "trans:run" {
 		t.Fatalf("expected trans:run, got %q", id)
+	}
+}
+
+func englishTranslateSampleView() protocol.ViewModel {
+	return protocol.ViewModel{
+		ViewID:     "translate",
+		Title:      "多语种翻译",
+		Layout:     protocol.ViewLayoutSplitIO,
+		Detachable: true,
+		StatusText: "引擎：auto · 自动检测 → 智能中英 · 语音：Edge 在线 · Ctrl+Enter 立即翻译",
+		Tabs: []protocol.ViewTab{
+			{ID: "dict", Title: "查词"},
+			{ID: "translate", Title: "翻译"},
+			{ID: "review", Title: "复习", Badge: "3"},
+			{ID: "notebook", Title: "生词本", Badge: "12"},
+		},
+		ActiveTab:        "translate",
+		InputLabel:       "原文（支持多行粘贴 · Ctrl+Enter 立即翻译）",
+		InputPlaceholder: "输入或粘贴任意语种文本（如中文、英文、日文、韩文…）",
+		InputValue:       "东东",
+		Dropdowns: []protocol.ViewDropdown{
+			{ID: "source", Label: "源语言", Value: "自动检测", Options: []string{"自动检测", "简体中文", "英语", "日语", "韩语"}},
+			{ID: "target", Label: "目标语言", Value: "智能中英", Options: []string{"智能中英", "简体中文", "英语", "日语", "韩语"}},
+			{ID: "provider", Label: "引擎", Value: "auto", Options: []string{"auto", "edge_free", "google_gtx", "ai_llm"}},
+		},
+		HeaderActions: []protocol.ViewButton{
+			{ID: "trans:toggle-compare", Title: "对比", Icon: "swap", Tone: "subtle"},
+			{ID: "trans:swap", Title: "互换", Icon: "swap", Tone: "subtle"},
+			{ID: "trans:run", Title: "翻译", Icon: "refresh", Tone: "primary", Shortcut: "Ctrl+Enter"},
+		},
+		Blocks: []protocol.ViewBlock{
+			{Kind: "section", Title: "译文（Bing 免费 · 简体中文 → 英语）", Text: "Dongdong", Selectable: true},
+			{Kind: "buttons", Buttons: []protocol.ViewButton{
+				{ID: "trans:play-dst", Title: "朗读译文", Icon: "volume", Tone: "primary", Shortcut: "Ctrl+P"},
+				{ID: "trans:play-src", Title: "朗读原文", Icon: "volume"},
+				{ID: "trans:ai-polish", Title: "AI 润色", Icon: "book"},
+				{ID: "trans:copy", Title: "复制译文", Icon: "copy", Shortcut: "Ctrl+C"},
+				{ID: "trans:save", Title: "收藏句段", Icon: "star", Shortcut: "Ctrl+S"},
+				{ID: "trans:copy-both", Title: "复制双语", Icon: "copy", Tone: "subtle"},
+			}},
+			{Kind: "divider"},
+			{Kind: "callout", Tone: "warning", Title: "AI 多风格润色不可用", Text: "请先在插件设置中填写 AI 大模型 BaseURL、API Key 和模型名，即可解锁口语/商务/学术多风格润色。"},
+		},
+	}
+}
+
+func rectsOverlap(a, b ui.Rect) bool {
+	return a.X < b.X+b.W-0.5 && a.X+a.W > b.X+0.5 && a.Y < b.Y+b.H-0.5 && a.Y+a.H > b.Y+0.5
+}
+
+func TestPluginViewCompactLayoutNoOverlapOrClip(t *testing.T) {
+	vm := englishTranslateSampleView()
+	viewports := []struct {
+		name          string
+		width, height int
+		detached      bool
+	}{
+		{"min-480x320", 480, 320, false},
+		{"compact-640x360", 640, 360, false},
+		{"short-760x380", 760, 380, false},
+		{"default-760x560", 760, 560, false},
+		{"detached-920x640", 920, 640, true},
+	}
+
+	for _, vp := range viewports {
+		t.Run(vp.name, func(t *testing.T) {
+			a := &App{
+				settings:   settings.Default(),
+				pluginWins: map[string]*pluginViewSession{},
+			}
+			sess := &pluginViewSession{
+				id:             "pv-compact-" + vp.name,
+				pluginID:       "official.english",
+				pluginName:     "英语查词与生词本",
+				dropdownValues: map[string]*string{},
+				listHover:      -1,
+				listHoverNext:  -1,
+			}
+			sess.syncFromModel(vm)
+			a.panelView = sess
+
+			tt := ui.NewTester(func(c *ui.Context) {
+				if vp.detached {
+					a.detachedPluginWindowView(c, sess)
+				} else {
+					a.view(c)
+				}
+			}, vp.width, vp.height)
+			tt.Frame()
+			tt.Frame()
+
+			controls := []string{"查词", "复习", "生词本", "源语言", "目标语言", "引擎", "对比", "互换"}
+			if !vp.detached {
+				controls = append([]string{"返回搜索"}, controls...)
+				controls = append(controls, "独立窗口")
+			}
+
+			rects := make([]ui.Rect, 0, len(controls))
+			for _, label := range controls {
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("%s: control %q not found", vp.name, label)
+				}
+				if r.W <= 0 || r.H <= 0 {
+					t.Fatalf("%s: control %q has empty bounds %+v", vp.name, label, r)
+				}
+				if r.X < -0.5 || r.X+r.W > float32(vp.width)+0.5 {
+					t.Fatalf("%s: control %q clipped horizontally: %+v (width=%d)", vp.name, label, r, vp.width)
+				}
+				for j, prev := range rects {
+					if rectsOverlap(prev, r) {
+						t.Fatalf("%s: controls %q (%+v) and %q (%+v) overlap", vp.name, controls[j], prev, label, r)
+					}
+				}
+				rects = append(rects, r)
+			}
+
+			// Verify both source input and translation output are visible at scroll top.
+			inRect, ok := tt.Find(vm.InputLabel)
+			if !ok || inRect.H <= 0 || inRect.H > 120 {
+				t.Fatalf("%s: source input missing or oversized: ok=%v rect=%+v", vp.name, ok, inRect)
+			}
+			outRect, ok := tt.Find("译文（Bing 免费 · 简体中文 → 英语）")
+			if !ok || outRect.H <= 0 {
+				t.Fatalf("%s: translation output missing: ok=%v rect=%+v", vp.name, ok, outRect)
+			}
+			if vp.height >= 360 && outRect.Y+outRect.H > float32(vp.height)-20 {
+				t.Fatalf("%s: translation output pushed below fold: out=%+v height=%d", vp.name, outRect, vp.height)
+			}
+		})
+	}
+}
+
+// Opt-in visual render helper for inspecting compact and standard plugin views.
+func TestPluginViewRenderPreviews(t *testing.T) {
+	dir := os.Getenv("FL_TEST_RENDER_DIR")
+	if dir == "" {
+		t.Skip("set FL_TEST_RENDER_DIR to export UI previews")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	vm := englishTranslateSampleView()
+	for _, vp := range []struct {
+		name          string
+		width, height int
+	}{
+		{"translate-480x320", 480, 320},
+		{"translate-680x360", 680, 360},
+		{"translate-760x560", 760, 560},
+	} {
+		a := &App{
+			settings:   settings.Default(),
+			pluginWins: map[string]*pluginViewSession{},
+		}
+		sess := &pluginViewSession{
+			id:             "pv-render-" + vp.name,
+			pluginID:       "official.english",
+			pluginName:     "英语查词与生词本",
+			dropdownValues: map[string]*string{},
+			listHover:      -1,
+			listHoverNext:  -1,
+		}
+		sess.syncFromModel(vm)
+		a.panelView = sess
+
+		img := ui.Render(func(c *ui.Context) {
+			theme := ui.DarkTheme()
+			c.SetTheme(theme)
+			a.view(c)
+		}, vp.width, vp.height, 1.5)
+		file, err := os.Create(filepath.Join(dir, vp.name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		encodeErr := png.Encode(file, img)
+		closeErr := file.Close()
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
+		if closeErr != nil {
+			t.Fatal(closeErr)
+		}
 	}
 }

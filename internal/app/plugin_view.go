@@ -515,12 +515,32 @@ func (a *App) drawPluginView(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 
 func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginViewSession, detached bool) {
 	vm := sess.view
-	ui.Column(c).FillWidth().Padding(10, 14).Gap(8).Children(func() {
-		// Row 1: Back button (inline) + Title / Tabs + Header actions + Pop-out button.
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	w, h := c.Size()
+	compactW := w > 0 && w < 640
+	compactH := h > 0 && h < 480
+	padV, padH := float32(10), float32(14)
+	rowGap := float32(8)
+	if compactH {
+		padV, padH = 6, 12
+		rowGap = 6
+	}
+	hasDropdowns := len(vm.Dropdowns) > 0
+	hasActions := len(vm.HeaderActions) > 0
+	hasSearch := vm.SearchPlaceholder != ""
+	inlineSearchActions := hasSearch && !hasDropdowns && hasActions
+
+	ui.Column(c).FillWidth().Padding(padV, padH).Gap(rowGap).Children(func() {
+		// Row 1: Navigation (Back + Tabs / Title) + Window Chrome (Detach + Grip).
+		// Keeping dropdowns and tab-specific actions off this row prevents tabs
+		// from colliding with controls on narrow launcher widths.
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			if !detached {
 				c.Key("pv-back")
-				back := ui.ButtonBase(c).Padding(5, 8).Radius(6).Label("返回搜索").Tooltip("返回搜索 (Esc)")
+				backPadV, backPadH := float32(5), float32(8)
+				if compactW {
+					backPadV, backPadH = 4, 7
+				}
+				back := ui.ButtonBase(c).Padding(backPadV, backPadH).Radius(6).Shrink(0).Label("返回搜索").Tooltip("返回搜索 (Esc)")
 				if back.Hovered() {
 					back.Background(theme.SurfaceHover)
 				}
@@ -536,19 +556,23 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 			}
 
 			if len(vm.Tabs) > 0 {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Grow(1).MinWidth(0).Children(func() {
+					tabPadV, tabPadH := float32(5), float32(11)
+					if compactW {
+						tabPadV, tabPadH = 4, 8
+					}
 					for _, tab := range vm.Tabs {
 						tab := tab
 						c.Key("tab:" + tab.ID)
 						active := tab.ID == vm.ActiveTab
-						btn := ui.ButtonBase(c).Padding(5, 11).Radius(6).Label(tab.Title)
+						btn := ui.ButtonBase(c).Padding(tabPadV, tabPadH).Radius(6).Shrink(0).Label(tab.Title)
 						if active {
 							btn.Background(selectionTint(theme))
 						} else if btn.Hovered() {
 							btn.Background(theme.SurfaceHover)
 						}
 						btn.Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 								txt := ui.Text(c, tab.Title).FontSize(12).TextColor(theme.Text).SingleLine()
 								if active {
 									txt.Bold()
@@ -563,41 +587,27 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 						}
 					}
 				})
-				ui.Box(c).Grow(1)
 			} else {
-				ui.Text(c, vm.Title).FontSize(14).Bold().TextColor(theme.Text).Grow(1).SingleLine()
-			}
-
-			for _, dd := range vm.Dropdowns {
-				dd := dd
-				c.Key("dd:" + dd.ID)
-				ptr := sess.dropdownValues[dd.ID]
-				if ptr == nil {
-					v := dd.Value
-					ptr = &v
-					sess.dropdownValues[dd.ID] = ptr
-				}
-				ui.Select(c, ptr, dd.Options).Label(dd.Label).OnChange(func() {
-					a.dispatchPluginViewEvent(sess, protocol.ViewEventDropdown, dd.ID, *ptr)
-				})
-			}
-
-			for _, act := range vm.HeaderActions {
-				act := act
-				c.Key("hdr:" + act.ID)
-				a.drawViewActionButton(c, theme, sess, act, true)
+				ui.Text(c, vm.Title).FontSize(14).Bold().TextColor(theme.Text).Grow(1).MinWidth(0).SingleLine()
 			}
 
 			if !detached && vm.Detachable {
 				c.Key("pv-detach")
-				pop := ui.ButtonBase(c).Padding(5, 9).Radius(6).Label("独立窗口").Tooltip("弹出为独立窗口（可置顶、失焦不隐藏）")
+				iconOnly := w > 0 && w < 560
+				popPadV, popPadH := float32(5), float32(9)
+				if iconOnly {
+					popPadV, popPadH = 5, 7
+				}
+				pop := ui.ButtonBase(c).Padding(popPadV, popPadH).Radius(6).Shrink(0).Label("独立窗口").Tooltip("弹出为独立窗口（可置顶、失焦不隐藏）")
 				if pop.Hovered() {
 					pop.Background(theme.SurfaceHover)
 				}
 				pop.Children(func() {
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, pluginViewIcons["window"]).FontSize(13).TextColor(theme.Text)
-						ui.Text(c, "独立窗口").FontSize(12).TextColor(theme.Text).SingleLine()
+						if !iconOnly {
+							ui.Text(c, "独立窗口").FontSize(12).TextColor(theme.Text).SingleLine()
+						}
 					})
 				})
 				if pop.Clicked() {
@@ -610,33 +620,120 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 			}
 		})
 
-		// Row 2: Optional search bar inside the plugin view (e.g. dictionary live search).
-		if vm.SearchPlaceholder != "" {
-			c.Key("pv-search-row")
-			ui.Row(c).FillWidth().Padding(4, 10).Gap(8).AlignItems(ui.Center).Radius(8).
-				Background(theme.Surface).Border(1, theme.Border).Children(func() {
-				ui.Icon(c, searchIcon).FontSize(15).TextColor(theme.TextMuted)
-				in := ui.TextInputBase(c, &sess.searchText).Bind(&sess.searchHandle).Grow(1).FontSize(14).
-					Placeholder(vm.SearchPlaceholder).Label(vm.SearchPlaceholder).OnTextKey(func(k ui.TextKey) bool {
-					if k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) {
-						delta := 1
-						if k.Key == ui.KeyUp {
-							delta = -1
-						}
-						return a.stepPluginViewListSelection(sess, delta)
-					}
-					return false
-				})
-				if sess.needsInitialFocus {
-					sess.needsInitialFocus = false
-					sess.searchHandle.Focus()
+		// Row 2: Tab-specific controls (dropdowns + header actions), wrapping
+		// cleanly on narrow widths so no control ever overlaps or clips.
+		if hasDropdowns || (hasActions && !inlineSearchActions) {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+				for _, dd := range vm.Dropdowns {
+					dd := dd
+					c.Key("dd:" + dd.ID)
+					a.drawViewDropdown(c, theme, sess, dd)
 				}
-				if in.Changed() {
-					sess.lastSyncedSearch = sess.searchText
-					a.dispatchPluginViewEvent(sess, protocol.ViewEventSearch, "search", sess.searchText)
+				for _, act := range vm.HeaderActions {
+					act := act
+					c.Key("hdr:" + act.ID)
+					a.drawViewActionButton(c, theme, sess, act, true)
 				}
 			})
 		}
+
+		// Search bar row (optionally sharing the row with compact header actions
+		// such as export buttons when no dropdowns are present).
+		if hasSearch {
+			drawSearchBox := func(minW float32) {
+				c.Key("pv-search-row")
+				box := ui.Row(c).Grow(1).MinWidth(minW).Padding(4, 10).Gap(8).AlignItems(ui.Center).Radius(8).
+					Background(theme.Surface).Border(1, theme.Border)
+				box.Children(func() {
+					ui.Icon(c, searchIcon).FontSize(15).TextColor(theme.TextMuted)
+					in := ui.TextInputBase(c, &sess.searchText).Bind(&sess.searchHandle).Grow(1).MinWidth(0).FontSize(13).
+						Placeholder(vm.SearchPlaceholder).Label(vm.SearchPlaceholder).OnTextKey(func(k ui.TextKey) bool {
+						if k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) {
+							delta := 1
+							if k.Key == ui.KeyUp {
+								delta = -1
+							}
+							return a.stepPluginViewListSelection(sess, delta)
+						}
+						return false
+					})
+					if sess.needsInitialFocus {
+						sess.needsInitialFocus = false
+						sess.searchHandle.Focus()
+					}
+					if in.Changed() {
+						sess.lastSyncedSearch = sess.searchText
+						a.dispatchPluginViewEvent(sess, protocol.ViewEventSearch, "search", sess.searchText)
+					}
+				})
+			}
+
+			if inlineSearchActions {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+					drawSearchBox(200)
+					for _, act := range vm.HeaderActions {
+						act := act
+						c.Key("hdr:" + act.ID)
+						a.drawViewActionButton(c, theme, sess, act, true)
+					}
+				})
+			} else {
+				ui.Row(c).FillWidth().Children(func() {
+					drawSearchBox(0)
+				})
+			}
+		}
+	})
+}
+
+func (a *App) drawViewDropdown(c *ui.Context, theme *ui.Theme, sess *pluginViewSession, dd protocol.ViewDropdown) {
+	ptr := sess.dropdownValues[dd.ID]
+	if ptr == nil {
+		v := dd.Value
+		ptr = &v
+		sess.dropdownValues[dd.ID] = ptr
+	}
+	sel := ui.SelectBase(c, ptr)
+	trigger := sel.Trigger
+	trigger.Padding(4, 9).Gap(5).Radius(7).Shrink(0).Label(dd.Label).Tooltip(dd.Label).
+		Background(theme.Surface).Border(1, theme.Border)
+	if trigger.Hovered() {
+		trigger.Background(theme.SurfaceHover)
+	}
+	if sel.Open() {
+		trigger.Border(1, theme.Accent)
+	}
+	trigger.OnChange(func() {
+		a.dispatchPluginViewEvent(sess, protocol.ViewEventDropdown, dd.ID, *ptr)
+	})
+	trigger.Children(func() {
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, *ptr).FontSize(12).TextColor(theme.Text).SingleLine()
+			ui.Icon(c, chevronIcon).FontSize(10).TextColor(theme.TextMuted)
+		})
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0).Padding(4).Radius(theme.Radius+2).
+			Background(theme.Background).Border(1, theme.Border).
+			Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.18))
+		ui.Scroll(c).MaxHeight(220).Children(func() {
+			ui.Column(c).Gap(2).Children(func() {
+				for _, opt := range dd.Options {
+					item := sel.Item(opt).Padding(5, 10).Radius(6)
+					fg := theme.Text
+					switch {
+					case item.Highlighted():
+						item.Background(theme.Accent)
+						fg = theme.AccentText
+					case opt == *ptr:
+						item.Background(selectionTint(theme))
+					}
+					item.Children(func() {
+						ui.Text(c, opt).FontSize(12).TextColor(fg).SingleLine()
+					})
+				}
+			})
+		})
 	})
 }
 
@@ -656,10 +753,21 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 	vm := sess.view
 	sess.listHover = sess.listHoverNext
 	sess.listHoverNext = -1
+	w, h := c.Size()
+	listWidth := float32(230)
+	if w > 0 {
+		listWidth = float32(clampFloat(float64(w)*0.30, 150, 240))
+	}
+	detailPadV, detailPadH := float32(14), float32(18)
+	detailGap := float32(10)
+	if (w > 0 && w < 640) || (h > 0 && h < 460) {
+		detailPadV, detailPadH = 10, 14
+		detailGap = 8
+	}
 
 	ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		// Left pane: selectable item list.
-		ui.Column(c).Width(250).FillHeight().MinHeight(0).Padding(6).Children(func() {
+		ui.Column(c).Width(listWidth).Shrink(0).FillHeight().MinHeight(0).Padding(6).Children(func() {
 			if len(vm.Items) == 0 {
 				msg := "暂无条目"
 				if vm.Loading {
@@ -684,14 +792,14 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 				row := ui.Row(c).Padding(7, 10).Gap(8).AlignItems(ui.Center).Radius(7).Background(bg).
 					Role(ui.RoleListItem).Selected(selected)
 				row.Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 						ui.Text(c, item.Title).FontSize(13).TextColor(theme.Text).SingleLine()
 						if item.Subtitle != "" {
 							ui.Text(c, item.Subtitle).FontSize(11).TextColor(theme.TextMuted).SingleLine()
 						}
 					})
 					if item.Badge != "" {
-						ui.Badge(c, item.Badge).FontSize(10)
+						ui.Badge(c, item.Badge).FontSize(10).Shrink(0)
 					}
 				})
 				if row.Clicked() {
@@ -704,11 +812,11 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 		})
 
 		// Vertical separator.
-		ui.Box(c).Width(1).FillHeight().Background(theme.Border)
+		ui.Box(c).Width(1).Shrink(0).FillHeight().Background(theme.Border)
 
 		// Right pane: rich detail blocks with scroll.
-		ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 18).Gap(10).Children(func() {
+		ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(detailPadV, detailPadH).Gap(detailGap).Children(func() {
 				a.drawViewBlocks(c, theme, sess, vm.Blocks)
 				a.drawInlineInputBlock(c, theme, sess)
 			})
@@ -718,12 +826,24 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 
 func (a *App) drawSplitIOLayout(c *ui.Context, theme *ui.Theme, sess *pluginViewSession) {
 	vm := sess.view
-	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Padding(12, 16).Gap(10).Children(func() {
+	_, h := c.Size()
+	compactH := h > 0 && h < 500
+	padV, padH := float32(10), float32(14)
+	gap := float32(8)
+	minLines, maxLines := 2, 5
+	if compactH {
+		padV, padH = 8, 12
+		gap = 7
+		minLines, maxLines = 2, 3
+	}
+
+	drawInput := func() {
 		if vm.InputLabel != "" {
-			ui.Text(c, vm.InputLabel).FontSize(12).Bold().TextColor(theme.TextMuted)
+			ui.Text(c, vm.InputLabel).FontSize(11).Bold().TextColor(theme.TextMuted)
 		}
 		c.Key("pv-split-input")
-		ta := ui.TextArea(c, &sess.inputText).Bind(&sess.inputHandle).Lines(3, 6).Height(110).FillWidth().
+		ta := ui.TextArea(c, &sess.inputText).Bind(&sess.inputHandle).FontSize(13).MinHeight(0).
+			Lines(minLines, maxLines).FillWidth().
 			Placeholder(vm.InputPlaceholder).Label(vm.InputLabel).OnTextKey(func(k ui.TextKey) bool {
 			if k.Mods == ui.Ctrl && k.Key == ui.KeyEnter {
 				if id := findViewShortcutButton(sess.view, "Ctrl+Enter"); id != "" {
@@ -741,11 +861,27 @@ func (a *App) drawSplitIOLayout(c *ui.Context, theme *ui.Theme, sess *pluginView
 			sess.lastSyncedInput = sess.inputText
 			a.dispatchPluginViewEvent(sess, protocol.ViewEventInput, "input", sess.inputText)
 		}
+	}
 
-		ui.Divider(c)
-
+	// On compact panel heights, let the source input scroll together with the
+	// translation blocks so the user can read the full output comfortably rather
+	// than peering through a narrow slit below a pinned textarea.
+	if compactH {
 		ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 2).Gap(10).Children(func() {
+			ui.Column(c).FillWidth().Padding(padV, padH).Gap(gap).Children(func() {
+				drawInput()
+				ui.Divider(c)
+				a.drawViewBlocks(c, theme, sess, vm.Blocks)
+			})
+		})
+		return
+	}
+
+	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Padding(padV, padH).Gap(gap).Children(func() {
+		drawInput()
+		ui.Divider(c)
+		ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(2, 0).Gap(gap).Children(func() {
 				a.drawViewBlocks(c, theme, sess, vm.Blocks)
 			})
 		})
@@ -754,9 +890,18 @@ func (a *App) drawSplitIOLayout(c *ui.Context, theme *ui.Theme, sess *pluginView
 
 func (a *App) drawCardLayout(c *ui.Context, theme *ui.Theme, sess *pluginViewSession) {
 	vm := sess.view
+	w, h := c.Size()
+	outerV, outerH := float32(18), float32(28)
+	innerV, innerH := float32(18), float32(22)
+	gap := float32(12)
+	if (w > 0 && w < 640) || (h > 0 && h < 480) {
+		outerV, outerH = 10, 14
+		innerV, innerH = 12, 16
+		gap = 8
+	}
 	ui.Scroll(c).TrackScroll(&sess.detailScroll).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(18, 28).Gap(12).Children(func() {
-			ui.Column(c).FillWidth().Padding(18, 22).Gap(12).Radius(12).
+		ui.Column(c).FillWidth().Padding(outerV, outerH).Gap(gap).Children(func() {
+			ui.Column(c).FillWidth().Padding(innerV, innerH).Gap(gap).Radius(12).
 				Background(theme.Surface).Border(1, theme.Border).Children(func() {
 				a.drawViewBlocks(c, theme, sess, vm.Blocks)
 				a.drawInlineInputBlock(c, theme, sess)
@@ -772,17 +917,23 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 		}
 		return
 	}
+	_, h := c.Size()
+	compactH := h > 0 && h < 480
 	for i, blk := range blocks {
 		blk := blk
 		c.Key(fmt.Sprintf("blk:%d:%s", i, blk.Kind))
 		switch blk.Kind {
 		case "heading":
+			headingSize := float32(22)
+			if compactH {
+				headingSize = 18
+			}
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
 				if blk.Title != "" {
-					ui.Text(c, blk.Title).FontSize(22).Bold().TextColor(theme.Text)
+					ui.Text(c, blk.Title).FontSize(headingSize).Bold().TextColor(theme.Text)
 				}
 				if blk.Subtitle != "" {
-					ui.Text(c, blk.Subtitle).FontSize(13).TextColor(theme.TextMuted)
+					ui.Text(c, blk.Subtitle).FontSize(12).TextColor(theme.TextMuted)
 				}
 			})
 		case "badges":
@@ -796,11 +947,11 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 			}
 		case "buttons":
 			if len(blk.Buttons) > 0 {
-				ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
+				ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
 					for _, btn := range blk.Buttons {
 						btn := btn
 						c.Key(fmt.Sprintf("btn:%d:%s", i, btn.ID))
-						a.drawViewActionButton(c, theme, sess, btn, false)
+						a.drawViewActionButton(c, theme, sess, btn, compactH)
 					}
 				})
 			}
@@ -823,21 +974,17 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 						} else if *ptr != blk.Text {
 							*ptr = blk.Text
 						}
-						lines := strings.Count(blk.Text, "\n") + 1
-						if lines < 2 {
-							lines = 2
+						maxLines := 6
+						if compactH {
+							maxLines = 4
 						}
-						if lines > 8 {
-							lines = 8
-						}
-						height := float32(lines*24 + 18)
-						ui.TextArea(c, ptr).ReadOnly(true).Lines(2, 8).Height(height).FillWidth().Label(blk.Title)
+						ui.TextArea(c, ptr).ReadOnly(true).FontSize(13).MinHeight(0).Lines(1, maxLines).FillWidth().Label(blk.Title)
 					} else {
-						ui.Text(c, blk.Text).FontSize(14).TextColor(theme.Text)
+						ui.Text(c, blk.Text).FontSize(13).TextColor(theme.Text)
 					}
 				}
 				if blk.Muted != "" {
-					ui.Text(c, blk.Muted).FontSize(13).TextColor(theme.TextMuted)
+					ui.Text(c, blk.Muted).FontSize(12).TextColor(theme.TextMuted)
 				}
 			})
 		case "callout":
@@ -886,12 +1033,17 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 
 func (a *App) drawPluginViewFooter(c *ui.Context, theme *ui.Theme, sess *pluginViewSession) {
 	vm := sess.view
-	ui.Row(c).FillWidth().Padding(8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+	_, h := c.Size()
+	padV, padH := float32(8), float32(14)
+	if h > 0 && h < 480 {
+		padV, padH = 5, 12
+	}
+	ui.Row(c).FillWidth().Padding(padV, padH).Gap(8).AlignItems(ui.Center).Children(func() {
 		status := vm.StatusText
 		if status == "" && vm.Loading {
 			status = "正在加载…"
 		}
-		ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted).Grow(1).SingleLine()
+		ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine()
 
 		for _, act := range vm.FooterActions {
 			act := act
@@ -905,7 +1057,7 @@ func (a *App) drawViewActionButton(c *ui.Context, theme *ui.Theme, sess *pluginV
 	padV, padH := float32(6), float32(12)
 	fontSize := float32(12)
 	if compact {
-		padV, padH = 4, 9
+		padV, padH = 4, 8
 		fontSize = 11
 	}
 
@@ -931,7 +1083,7 @@ func (a *App) drawViewActionButton(c *ui.Context, theme *ui.Theme, sess *pluginV
 		border = ui.Transparent
 	}
 
-	el := ui.ButtonBase(c).Padding(padV, padH).Radius(7).Label(btn.Title)
+	el := ui.ButtonBase(c).Padding(padV, padH).Radius(7).Shrink(0).Label(btn.Title)
 	if btn.Shortcut != "" {
 		el.Tooltip(btn.Title + " (" + btn.Shortcut + ")")
 	}

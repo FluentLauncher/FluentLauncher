@@ -60,6 +60,9 @@ func (a *App) startUpdateChecks() {
 }
 
 func (a *App) publishUpdate(fn func()) {
+	if a.panel == nil {
+		return
+	}
 	a.panel.Update(func() {
 		if a.quitting {
 			return

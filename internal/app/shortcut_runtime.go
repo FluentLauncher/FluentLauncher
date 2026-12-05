@@ -184,7 +184,9 @@ func (a *App) runPluginCommand(command shortcutCommand) {
 		return
 	}
 	a.pluginCommandBusy[command.ID] = true
-	a.hidePanel()
+	if command.Scope != shortcuts.Global {
+		a.hidePanel()
+	}
 	manager := a.plugins
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute+5*time.Second)

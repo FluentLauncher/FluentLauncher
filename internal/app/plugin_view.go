@@ -47,6 +47,7 @@ type pluginViewSession struct {
 	inputText         string
 	inputHandle       ui.Handle
 	dropdownValues    map[string]*string
+	selectableTexts   map[string]*string
 	listState         ui.ListState
 	listHover         int
 	listHoverNext     int
@@ -63,6 +64,9 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 	s.errText = ""
 	if s.dropdownValues == nil {
 		s.dropdownValues = map[string]*string{}
+	}
+	if s.selectableTexts == nil {
+		s.selectableTexts = map[string]*string{}
 	}
 	for _, dd := range vm.Dropdowns {
 		val := dd.Value
@@ -224,10 +228,15 @@ func (a *App) attachDetachedWindow(sess *pluginViewSession) {
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
 		AlwaysOnTop:       sess.pinned,
+		StateKey:          "plugin-view:" + sess.pluginID,
 		Content: ui.View(func(c *ui.Context) {
 			a.detachedPluginWindowView(c, sess)
 		}),
 	})
+	a.clampToWorkArea(win)
+	if icon := windowIconPNG(); icon != nil {
+		_ = win.SetIcon(icon)
+	}
 	sess.win = win
 	a.pluginWins[sess.id] = sess
 	win.OnClose(func(*mygo.CloseEvent) {
@@ -600,7 +609,16 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 				Background(theme.Surface).Border(1, theme.Border).Children(func() {
 				ui.Icon(c, searchIcon).FontSize(15).TextColor(theme.TextMuted)
 				in := ui.TextInputBase(c, &sess.searchText).Bind(&sess.searchHandle).Grow(1).FontSize(14).
-					Placeholder(vm.SearchPlaceholder).Label(vm.SearchPlaceholder)
+					Placeholder(vm.SearchPlaceholder).Label(vm.SearchPlaceholder).OnTextKey(func(k ui.TextKey) bool {
+					if k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) {
+						delta := 1
+						if k.Key == ui.KeyUp {
+							delta = -1
+						}
+						return a.stepPluginViewListSelection(sess, delta)
+					}
+					return false
+				})
 				if sess.needsInitialFocus {
 					sess.needsInitialFocus = false
 					sess.searchHandle.Focus()
@@ -697,7 +715,15 @@ func (a *App) drawSplitIOLayout(c *ui.Context, theme *ui.Theme, sess *pluginView
 		}
 		c.Key("pv-split-input")
 		ta := ui.TextArea(c, &sess.inputText).Bind(&sess.inputHandle).Lines(3, 6).Height(110).FillWidth().
-			Placeholder(vm.InputPlaceholder).Label(vm.InputLabel)
+			Placeholder(vm.InputPlaceholder).Label(vm.InputLabel).OnTextKey(func(k ui.TextKey) bool {
+			if k.Mods == ui.Ctrl && k.Key == ui.KeyEnter {
+				if id := findViewShortcutButton(sess.view, "Ctrl+Enter"); id != "" {
+					a.dispatchPluginViewEvent(sess, protocol.ViewEventAction, id, "")
+					return true
+				}
+			}
+			return false
+		})
 		if sess.needsInitialFocus {
 			sess.needsInitialFocus = false
 			sess.inputHandle.Focus()
@@ -774,7 +800,31 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 					ui.Text(c, blk.Title).FontSize(12).Bold().TextColor(theme.TextMuted)
 				}
 				if blk.Text != "" {
-					ui.Text(c, blk.Text).FontSize(14).TextColor(theme.Text)
+					if blk.Selectable {
+						if sess.selectableTexts == nil {
+							sess.selectableTexts = map[string]*string{}
+						}
+						key := fmt.Sprintf("sel:%d", i)
+						ptr := sess.selectableTexts[key]
+						if ptr == nil {
+							v := blk.Text
+							ptr = &v
+							sess.selectableTexts[key] = ptr
+						} else if *ptr != blk.Text {
+							*ptr = blk.Text
+						}
+						lines := strings.Count(blk.Text, "\n") + 1
+						if lines < 2 {
+							lines = 2
+						}
+						if lines > 8 {
+							lines = 8
+						}
+						height := float32(lines*24 + 18)
+						ui.TextArea(c, ptr).ReadOnly(true).Lines(2, 8).Height(height).FillWidth().Label(blk.Title)
+					} else {
+						ui.Text(c, blk.Text).FontSize(14).TextColor(theme.Text)
+					}
 				}
 				if blk.Muted != "" {
 					ui.Text(c, blk.Muted).FontSize(13).TextColor(theme.TextMuted)
@@ -979,3 +1029,53 @@ func parseViewShortcut(raw string) (ui.Modifiers, ui.Key, bool) {
 	}
 	return 0, 0, false
 }
+
+func (a *App) stepPluginViewListSelection(sess *pluginViewSession, delta int) bool {
+	if sess == nil || len(sess.view.Items) == 0 {
+		return false
+	}
+	cur := 0
+	for i, it := range sess.view.Items {
+		if it.ID == sess.view.SelectedItemID {
+			cur = i
+			break
+		}
+	}
+	next := cur + delta
+	if next < 0 {
+		next = len(sess.view.Items) - 1
+	} else if next >= len(sess.view.Items) {
+		next = 0
+	}
+	targetID := sess.view.Items[next].ID
+	if targetID == sess.view.SelectedItemID && len(sess.view.Items) == 1 {
+		return true
+	}
+	sess.view.SelectedItemID = targetID
+	sess.invalidate(a.panel)
+	a.dispatchPluginViewEvent(sess, protocol.ViewEventSelect, targetID, "")
+	return true
+}
+
+func findViewShortcutButton(vm protocol.ViewModel, shortcut string) string {
+	match := func(btns []protocol.ViewButton) string {
+		for _, b := range btns {
+			if !b.Disabled && strings.EqualFold(strings.TrimSpace(b.Shortcut), shortcut) {
+				return b.ID
+			}
+		}
+		return ""
+	}
+	if id := match(vm.HeaderActions); id != "" {
+		return id
+	}
+	for _, blk := range vm.Blocks {
+		if blk.Kind == "buttons" {
+			if id := match(blk.Buttons); id != "" {
+				return id
+			}
+		}
+	}
+	return match(vm.FooterActions)
+}
+

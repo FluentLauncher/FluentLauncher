@@ -58,7 +58,7 @@ func TestPluginViewLayoutsRenderWithTester(t *testing.T) {
 				{ID: "provider", Label: "引擎", Value: "auto", Options: []string{"auto", "edge_free", "google_gtx"}},
 			},
 			Blocks: []protocol.ViewBlock{
-				{Kind: "section", Title: "译文", Text: "你好，世界"},
+				{Kind: "section", Title: "译文", Text: "你好，世界\n第二行可划选复制", Selectable: true},
 				{Kind: "callout", Tone: "info", Title: "提示", Text: "异步推送结果，不会超时"},
 			},
 		},
@@ -133,5 +133,38 @@ func TestParseViewShortcut(t *testing.T) {
 	mods, key, ok = parseViewShortcut("1")
 	if !ok || mods != 0 || key != ui.Key1 {
 		t.Fatalf("unexpected 1 parse: mods=%v key=%v ok=%v", mods, key, ok)
+	}
+	mods, key, ok = parseViewShortcut("Ctrl+Enter")
+	if !ok || mods != ui.Ctrl || key != ui.KeyEnter {
+		t.Fatalf("unexpected Ctrl+Enter parse: mods=%v key=%v ok=%v", mods, key, ok)
+	}
+}
+
+func TestPluginViewListStepAndShortcutLookup(t *testing.T) {
+	a := &App{settings: settings.Default()}
+	sess := &pluginViewSession{
+		view: protocol.ViewModel{
+			SelectedItemID: "a",
+			Items: []protocol.ViewListItem{
+				{ID: "a", Title: "apple"},
+				{ID: "b", Title: "banana"},
+				{ID: "c", Title: "cherry"},
+			},
+			HeaderActions: []protocol.ViewButton{
+				{ID: "trans:run", Title: "翻译", Shortcut: "Ctrl+Enter"},
+			},
+		},
+	}
+	if !a.stepPluginViewListSelection(sess, 1) || sess.view.SelectedItemID != "b" {
+		t.Fatalf("expected step down to b, got %q", sess.view.SelectedItemID)
+	}
+	if !a.stepPluginViewListSelection(sess, -1) || sess.view.SelectedItemID != "a" {
+		t.Fatalf("expected step up to a, got %q", sess.view.SelectedItemID)
+	}
+	if !a.stepPluginViewListSelection(sess, -1) || sess.view.SelectedItemID != "c" {
+		t.Fatalf("expected wrap around to c, got %q", sess.view.SelectedItemID)
+	}
+	if id := findViewShortcutButton(sess.view, "Ctrl+Enter"); id != "trans:run" {
+		t.Fatalf("expected trans:run, got %q", id)
 	}
 }

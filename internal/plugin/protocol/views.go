@@ -114,12 +114,13 @@ type ViewListItem struct {
 }
 
 type ViewBlock struct {
-	Kind     string       `json:"kind"`
-	Title    string       `json:"title,omitempty"`
-	Subtitle string       `json:"subtitle,omitempty"`
-	Text     string       `json:"text,omitempty"`
-	Muted    string       `json:"muted,omitempty"`
-	Tone     string       `json:"tone,omitempty"`
-	Badges   []string     `json:"badges,omitempty"`
-	Buttons  []ViewButton `json:"buttons,omitempty"`
+	Kind       string       `json:"kind"`
+	Title      string       `json:"title,omitempty"`
+	Subtitle   string       `json:"subtitle,omitempty"`
+	Text       string       `json:"text,omitempty"`
+	Muted      string       `json:"muted,omitempty"`
+	Tone       string       `json:"tone,omitempty"`
+	Selectable bool         `json:"selectable,omitempty"`
+	Badges     []string     `json:"badges,omitempty"`
+	Buttons    []ViewButton `json:"buttons,omitempty"`
 }

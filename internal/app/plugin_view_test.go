@@ -39,7 +39,7 @@ func TestPluginViewLayoutsRenderWithTester(t *testing.T) {
 				{ID: "implementation", Title: "implementation", Subtitle: "n. 实施；履行", Badge: "CET6"},
 			},
 			Blocks: []protocol.ViewBlock{
-				{Kind: "heading", Title: "implement", Subtitle: "/ˈɪmplɪmənt/"},
+				{Kind: "heading", Title: "implement", Subtitle: "/ˈɪmplɪmənt/", Badges: []string{"10次"}, Muted: "已查询 10 次"},
 				{Kind: "badges", Badges: []string{"CET4", "CET6", "IELTS"}},
 				{Kind: "buttons", Buttons: []protocol.ViewButton{
 					{ID: "play", Title: "朗读发音", Icon: "volume", Tone: "primary", Shortcut: "Ctrl+P"},

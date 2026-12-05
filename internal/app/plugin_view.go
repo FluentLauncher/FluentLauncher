@@ -972,7 +972,20 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 			}
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
 				if blk.Title != "" {
-					ui.Text(c, blk.Title).FontSize(headingSize).Bold().TextColor(theme.Text)
+					if len(blk.Badges) > 0 {
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+							ui.Text(c, blk.Title).FontSize(headingSize).Bold().TextColor(theme.Text)
+							for j, b := range blk.Badges {
+								c.Key(fmt.Sprintf("hbadge:%d:%d", i, j))
+								badge := ui.Badge(c, b).FontSize(11).Shrink(0)
+								if blk.Muted != "" {
+									badge.Tooltip(blk.Muted)
+								}
+							}
+						})
+					} else {
+						ui.Text(c, blk.Title).FontSize(headingSize).Bold().TextColor(theme.Text)
+					}
 				}
 				if blk.Subtitle != "" {
 					ui.Text(c, blk.Subtitle).FontSize(12).TextColor(theme.TextMuted)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -356,5 +357,135 @@ func TestPluginViewRenderPreviews(t *testing.T) {
 		if closeErr != nil {
 			t.Fatal(closeErr)
 		}
+	}
+}
+
+func TestPluginViewListKeyboardScrollAndMouseFocus(t *testing.T) {
+	items := make([]protocol.ViewListItem, 24)
+	for i := range items {
+		word := fmt.Sprintf("word-%02d", i)
+		items[i] = protocol.ViewListItem{
+			ID:       word,
+			Title:    word,
+			Subtitle: fmt.Sprintf("n. 释义 %02d", i),
+		}
+	}
+	vm := protocol.ViewModel{
+		ViewID:            "dict",
+		Title:             "英语查词",
+		Layout:            protocol.ViewLayoutListDetail,
+		Detachable:        true,
+		SearchPlaceholder: "输入英文单词实时查词…",
+		SearchValue:       "word",
+		Tabs: []protocol.ViewTab{
+			{ID: "dict", Title: "查词"},
+			{ID: "translate", Title: "翻译"},
+		},
+		ActiveTab:      "dict",
+		SelectedItemID: items[0].ID,
+		Items:          items,
+		Blocks: []protocol.ViewBlock{
+			{Kind: "heading", Title: "word-00", Subtitle: "/wɜːd/"},
+			{Kind: "buttons", Buttons: []protocol.ViewButton{
+				{ID: "play", Title: "美音", Icon: "volume", Tone: "primary", Shortcut: "Ctrl+P"},
+			}},
+		},
+		StatusText: "↑/↓ 切词",
+	}
+
+	a := &App{
+		settings:   settings.Default(),
+		pluginWins: map[string]*pluginViewSession{},
+	}
+	sess := &pluginViewSession{
+		id:                "pv-scroll-test",
+		pluginID:          "official.english",
+		pluginName:        "英语查词与生词本",
+		dropdownValues:    map[string]*string{},
+		listHover:         -1,
+		listHoverNext:     -1,
+		needsInitialFocus: true,
+	}
+	sess.syncFromModel(vm)
+	a.panelView = sess
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.view(c)
+	}, 760, 420)
+	tt.Frame()
+	tt.Frame()
+
+	first0, last0 := sess.listState.Visible()
+	if first0 != 0 || last0 <= 0 || last0 >= len(items)-1 {
+		t.Fatalf("expected scrollable list starting at 0, got visible [%d, %d] of %d", first0, last0, len(items))
+	}
+
+	// 1. Step down past the initial viewport from the focused search box:
+	// selection must move and the list must scroll to keep the chosen item visible.
+	stepsPastFold := last0 + 4
+	for i := 0; i < stepsPastFold; i++ {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	wantID := items[stepsPastFold].ID
+	if sess.view.SelectedItemID != wantID {
+		t.Fatalf("after %d Down presses, expected selected %q, got %q", stepsPastFold, wantID, sess.view.SelectedItemID)
+	}
+	first1, last1 := sess.listState.Visible()
+	if first1 <= first0 || stepsPastFold < first1 || stepsPastFold > last1 {
+		t.Fatalf("list did not scroll to keep %d visible: visible=[%d,%d] (initial=[%d,%d])",
+			stepsPastFold, first1, last1, first0, last0)
+	}
+
+	// 2. Click a visible row with the mouse, then immediately press Down/Up/PageDown:
+	// keyboard navigation must keep switching items and scrolling instead of only scrolling.
+	clickIdx := first1 + 1
+	if _, ok := tt.Find(items[clickIdx].Title); !ok {
+		t.Fatalf("expected visible row %q to be findable", items[clickIdx].Title)
+	}
+	tt.Click(items[clickIdx].Title)
+	tt.Frame()
+	if sess.view.SelectedItemID != items[clickIdx].ID {
+		t.Fatalf("after clicking row %d, expected selected %q, got %q", clickIdx, items[clickIdx].ID, sess.view.SelectedItemID)
+	}
+
+	for i := 0; i < 6; i++ {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	wantAfterClick := clickIdx + 6
+	if sess.view.SelectedItemID != items[wantAfterClick].ID {
+		t.Fatalf("after mouse select + 6 Down keys, expected %q, got %q", items[wantAfterClick].ID, sess.view.SelectedItemID)
+	}
+	first2, last2 := sess.listState.Visible()
+	if wantAfterClick < first2 || wantAfterClick > last2 {
+		t.Fatalf("after mouse select + Down keys, selected %d not in visible [%d,%d]", wantAfterClick, first2, last2)
+	}
+
+	// Press PageUp and verify it moves up and stays visible.
+	tt.Key(0, ui.KeyPageUp)
+	tt.Frame()
+	afterPageUp := sess.selectedListIndex()
+	if afterPageUp >= wantAfterClick {
+		t.Fatalf("expected PageUp to move selection up from %d, got %d", wantAfterClick, afterPageUp)
+	}
+	first3, last3 := sess.listState.Visible()
+	if afterPageUp < first3 || afterPageUp > last3 {
+		t.Fatalf("after PageUp, selected %d not in visible [%d,%d]", afterPageUp, first3, last3)
+	}
+
+	// 3. Click a detail action button (moving focus out of both search box and list),
+	// then press Up/Down and verify list navigation still works.
+	if _, ok := tt.Find("美音"); !ok {
+		t.Fatal("expected detail button '美音' to be findable")
+	}
+	tt.Click("美音")
+	tt.Frame()
+
+	prevIdx := sess.selectedListIndex()
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if got := sess.selectedListIndex(); got != prevIdx+1 {
+		t.Fatalf("after clicking detail button + Down, expected index %d, got %d", prevIdx+1, got)
 	}
 }

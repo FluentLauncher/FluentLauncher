@@ -60,9 +60,32 @@ type pluginViewSession struct {
 	needsInitialFocus bool
 }
 
+func (s *pluginViewSession) listIndexByID(id string) int {
+	if id == "" {
+		return -1
+	}
+	for i, it := range s.view.Items {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *pluginViewSession) selectedListIndex() int {
+	if len(s.view.Items) == 0 {
+		return -1
+	}
+	if idx := s.listIndexByID(s.view.SelectedItemID); idx >= 0 {
+		return idx
+	}
+	return 0
+}
+
 func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 	prevViewID := s.view.ViewID
 	prevTab := s.view.ActiveTab
+	prevSelectedID := s.view.SelectedItemID
 	s.view = vm
 	s.errText = ""
 	if s.dropdownValues == nil {
@@ -79,19 +102,36 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 			s.dropdownValues[dd.ID] = &val
 		}
 	}
+	viewChanged := prevViewID != vm.ViewID || prevTab != vm.ActiveTab
+	if viewChanged {
+		s.listState = ui.ListState{}
+		s.detailScroll.X = 0
+		s.detailScroll.Y = 0
+		s.needsInitialFocus = true
+	}
 	// Sync search/input values when switching views/tabs or when the plugin
 	// explicitly pushed a new value that differs from our last synced snapshot.
-	if prevViewID != vm.ViewID || prevTab != vm.ActiveTab || vm.SearchValue != s.lastSyncedSearch {
+	if viewChanged || vm.SearchValue != s.lastSyncedSearch {
 		s.searchText = vm.SearchValue
 		s.lastSyncedSearch = vm.SearchValue
 	}
-	if prevViewID != vm.ViewID || prevTab != vm.ActiveTab || vm.InputValue != s.lastSyncedInput {
+	if viewChanged || vm.InputValue != s.lastSyncedInput {
 		s.inputText = vm.InputValue
 		s.lastSyncedInput = vm.InputValue
 	}
-	if prevViewID != vm.ViewID || prevTab != vm.ActiveTab || vm.InlineInputValue != s.lastSyncedInline || vm.InlineInputSubmitID == "" {
+	if viewChanged || vm.InlineInputValue != s.lastSyncedInline || vm.InlineInputSubmitID == "" {
 		s.inlineText = vm.InlineInputValue
 		s.lastSyncedInline = vm.InlineInputValue
+	}
+	if len(vm.Items) > 0 && vm.SelectedItemID != "" && (viewChanged || vm.SelectedItemID != prevSelectedID) {
+		if idx := s.listIndexByID(vm.SelectedItemID); idx >= 0 {
+			if idx > 0 || !viewChanged {
+				s.listState.ScrollIntoView(idx)
+			}
+		}
+		if !viewChanged && prevSelectedID != "" {
+			s.detailScroll.Y = 0
+		}
 	}
 }
 
@@ -497,6 +537,7 @@ func (a *App) drawPluginView(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 		})
 	}
 	a.registerViewButtonShortcuts(c, sess)
+	a.registerListNavigationShortcuts(c, sess)
 
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
 		a.drawPluginViewHeader(c, theme, sess, detached)
@@ -648,12 +689,8 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 					ui.Icon(c, searchIcon).FontSize(15).TextColor(theme.TextMuted)
 					in := ui.TextInputBase(c, &sess.searchText).Bind(&sess.searchHandle).Grow(1).MinWidth(0).FontSize(13).
 						Placeholder(vm.SearchPlaceholder).Label(vm.SearchPlaceholder).OnTextKey(func(k ui.TextKey) bool {
-						if k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) {
-							delta := 1
-							if k.Key == ui.KeyUp {
-								delta = -1
-							}
-							return a.stepPluginViewListSelection(sess, delta)
+						if k.Mods == 0 {
+							return a.handlePluginViewListKey(sess, k.Key)
 						}
 						return false
 					})
@@ -803,12 +840,17 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 					}
 				})
 				if row.Clicked() {
-					a.dispatchPluginViewEvent(sess, protocol.ViewEventSelect, item.ID, "")
+					a.selectPluginViewListIndex(sess, i, true)
 				}
 				if row.Hovered() {
 					sess.listHoverNext = i
 				}
-			}).Grow(1)
+			}).Focusable().Grow(1).HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputKeyDown && ev.Mods == 0 {
+					return a.handlePluginViewListKey(sess, ev.Key)
+				}
+				return false
+			})
 		})
 
 		// Vertical separator.
@@ -1192,31 +1234,99 @@ func parseViewShortcut(raw string) (ui.Modifiers, ui.Key, bool) {
 	return 0, 0, false
 }
 
+func (a *App) registerListNavigationShortcuts(c *ui.Context, sess *pluginViewSession) {
+	if sess == nil || len(sess.view.Items) == 0 {
+		return
+	}
+	if sess.view.Layout != "" && sess.view.Layout != protocol.ViewLayoutListDetail {
+		return
+	}
+	if sess.inputHandle.Focused(c) || sess.inlineHandle.Focused(c) {
+		return
+	}
+	c.OnShortcut(0, ui.KeyUp, func() {
+		a.stepPluginViewListSelection(sess, -1)
+	})
+	c.OnShortcut(0, ui.KeyDown, func() {
+		a.stepPluginViewListSelection(sess, 1)
+	})
+	c.OnShortcut(0, ui.KeyPageUp, func() {
+		a.pagePluginViewListSelection(sess, -1)
+	})
+	c.OnShortcut(0, ui.KeyPageDown, func() {
+		a.pagePluginViewListSelection(sess, 1)
+	})
+}
+
+func (a *App) handlePluginViewListKey(sess *pluginViewSession, key ui.Key) bool {
+	switch key {
+	case ui.KeyUp:
+		return a.stepPluginViewListSelection(sess, -1)
+	case ui.KeyDown:
+		return a.stepPluginViewListSelection(sess, 1)
+	case ui.KeyPageUp:
+		return a.pagePluginViewListSelection(sess, -1)
+	case ui.KeyPageDown:
+		return a.pagePluginViewListSelection(sess, 1)
+	default:
+		return false
+	}
+}
+
+func (a *App) selectPluginViewListIndex(sess *pluginViewSession, idx int, dispatch bool) bool {
+	if sess == nil || len(sess.view.Items) == 0 {
+		return false
+	}
+	if idx < 0 {
+		idx = 0
+	} else if idx >= len(sess.view.Items) {
+		idx = len(sess.view.Items) - 1
+	}
+	targetID := sess.view.Items[idx].ID
+	sess.listState.ScrollIntoView(idx)
+	changed := targetID != sess.view.SelectedItemID
+	if changed {
+		sess.view.SelectedItemID = targetID
+		sess.detailScroll.Y = 0
+	}
+	sess.invalidate(a.panel)
+	if dispatch && changed {
+		a.dispatchPluginViewEvent(sess, protocol.ViewEventSelect, targetID, "")
+	}
+	return true
+}
+
 func (a *App) stepPluginViewListSelection(sess *pluginViewSession, delta int) bool {
 	if sess == nil || len(sess.view.Items) == 0 {
 		return false
 	}
-	cur := 0
-	for i, it := range sess.view.Items {
-		if it.ID == sess.view.SelectedItemID {
-			cur = i
-			break
-		}
-	}
+	cur := sess.selectedListIndex()
 	next := cur + delta
 	if next < 0 {
 		next = len(sess.view.Items) - 1
 	} else if next >= len(sess.view.Items) {
 		next = 0
 	}
-	targetID := sess.view.Items[next].ID
-	if targetID == sess.view.SelectedItemID && len(sess.view.Items) == 1 {
-		return true
+	return a.selectPluginViewListIndex(sess, next, true)
+}
+
+func (a *App) pagePluginViewListSelection(sess *pluginViewSession, dir int) bool {
+	if sess == nil || len(sess.view.Items) == 0 || dir == 0 {
+		return false
 	}
-	sess.view.SelectedItemID = targetID
-	sess.invalidate(a.panel)
-	a.dispatchPluginViewEvent(sess, protocol.ViewEventSelect, targetID, "")
-	return true
+	first, last := sess.listState.Visible()
+	step := last - first
+	if step < 1 {
+		step = 5
+	}
+	cur := sess.selectedListIndex()
+	next := cur + dir*step
+	if next < 0 {
+		next = 0
+	} else if next >= len(sess.view.Items) {
+		next = len(sess.view.Items) - 1
+	}
+	return a.selectPluginViewListIndex(sess, next, true)
 }
 
 func findViewShortcutButton(vm protocol.ViewModel, shortcut string) string {

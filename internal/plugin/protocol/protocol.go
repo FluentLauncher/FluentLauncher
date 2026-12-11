@@ -173,6 +173,7 @@ type Manifest struct {
 	HostServices         []string             `json:"hostServices,omitempty"`
 	RequiredHostServices []ServiceRequirement `json:"requiredHostServices,omitempty"`
 	Settings             []SettingDefinition  `json:"settings,omitempty"`
+	BackgroundStartup    bool                 `json:"backgroundStartup,omitempty"`
 }
 
 // Validate checks a manifest before the launcher runs the package. The

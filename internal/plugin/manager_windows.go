@@ -139,11 +139,81 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 			delete(m.history, id)
 		}
 	}
+	var autoStart []protocol.Registration
+	if !m.disposed {
+		for _, registration := range m.installed {
+			id := registration.Manifest.ID
+			if registration.Manifest.BackgroundStartup &&
+				containsFold(options.EnabledIDs, id) &&
+				!m.paused[id] &&
+				!m.replacing[id] &&
+				m.sessions[id] == nil {
+				autoStart = append(autoStart, registration)
+			}
+		}
+	}
 	m.mu.Unlock()
 	for _, item := range closing {
 		go m.closeSession(item, true)
 	}
+	for _, registration := range autoStart {
+		go m.startBackground(registration)
+	}
 	m.commandsChanged()
+}
+
+func (m *Manager) startBackground(registration protocol.Registration) {
+	id := registration.Manifest.ID
+	m.mu.Lock()
+	if m.disposed || m.replacing[id] || m.paused[id] || !containsFold(m.options.EnabledIDs, id) {
+		m.mu.Unlock()
+		return
+	}
+	if m.sessions[id] != nil || len(m.sessions) >= m.options.MaxActiveProcesses {
+		m.mu.Unlock()
+		return
+	}
+	current := false
+	for _, installed := range m.installed {
+		if installed.Manifest.ID == id && installed.Manifest.BackgroundStartup {
+			registration, current = installed, true
+			break
+		}
+	}
+	if !current {
+		m.mu.Unlock()
+		return
+	}
+	sess := &session{client: m.newClient(registration)}
+	if m.theme != nil {
+		sess.client.SetTheme(*m.theme)
+	}
+	sess.busy++
+	m.sessions[id] = sess
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err := sess.client.Start(ctx)
+	cancel()
+
+	m.mu.Lock()
+	sess.busy--
+	if err != nil {
+		slog.Warn("plugin_background_startup_failed", "plugin_id", id, "error_kind", diag.ErrorKind(err))
+		if m.sessions[id] == sess {
+			item := m.detachLocked(id)
+			m.mu.Unlock()
+			m.closeSession(item, true)
+			return
+		}
+		m.mu.Unlock()
+		return
+	}
+	sess.failures = 0
+	if m.sessions[id] == sess {
+		m.scheduleIdleLocked(id, sess)
+	}
+	m.mu.Unlock()
 }
 
 func (m *Manager) ID() string { return "plugins" }
@@ -661,12 +731,25 @@ func (m *Manager) ReplacePackage(id string, apply func() ([]protocol.Registratio
 	m.closeSession(item, true)
 	installed, err := apply()
 	m.mu.Lock()
+	var restart *protocol.Registration
 	if err == nil {
 		m.installed = installed
 		delete(m.paused, id)
+		if !m.disposed && containsFold(m.options.EnabledIDs, id) {
+			for i := range installed {
+				if installed[i].Manifest.ID == id && installed[i].Manifest.BackgroundStartup {
+					reg := installed[i]
+					restart = &reg
+					break
+				}
+			}
+		}
 	}
 	delete(m.replacing, id)
 	m.mu.Unlock()
+	if restart != nil {
+		go m.startBackground(*restart)
+	}
 	m.commandsChanged()
 	return err
 }

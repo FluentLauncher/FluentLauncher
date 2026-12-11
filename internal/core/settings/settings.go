@@ -273,7 +273,7 @@ func DefaultPluginOptions() PluginOptions {
 		QueryTimeoutMs:     1500,
 		MaxResults:         20,
 		IdleSeconds:        120,
-		MaxActiveProcesses: 3,
+		MaxActiveProcesses: 5,
 	}
 }
 
@@ -560,7 +560,7 @@ func (s LauncherSettings) Validate() error {
 	if s.Plugins.QueryTimeoutMs < 100 || s.Plugins.QueryTimeoutMs > 30000 ||
 		s.Plugins.MaxResults < 1 || s.Plugins.MaxResults > 100 ||
 		s.Plugins.IdleSeconds < 10 || s.Plugins.IdleSeconds > 3600 ||
-		s.Plugins.MaxActiveProcesses < 1 || s.Plugins.MaxActiveProcesses > 8 {
+		s.Plugins.MaxActiveProcesses < 1 || s.Plugins.MaxActiveProcesses > 12 {
 		return errors.New(locales.ValidatePluginOptions())
 	}
 	if s.WebSearchTemplate == "" || !strings.Contains(s.WebSearchTemplate, "{query}") {

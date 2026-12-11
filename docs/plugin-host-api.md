@@ -95,4 +95,6 @@ SDK 可选 `SettingsHandler.SettingsChanged(context.Context) error`，初始化�
 
 插件身份来自已验证的进程注册，不接受请求参数中的 pluginId。服务声明约束宿主代理接口并向用户解释数据访问；独立 EXE 仍是受信任代码，不是系统沙箱。
 
+Manifest 可选声明 `"backgroundStartup": true`：当插件已启用且未暂停时，宿主在启动完成或更新替换后异步拉起该插件并完成 `initialize`、`configureHost` 与 `setTheme` 握手；此后仍受 `ActivityHandler` 空闲回收和 `MaxActiveProcesses`（默认 5）预算约束，禁用或退出时统一清理。
+
 官方 echo 插件演示查询中读取配置、结果动作发送宿主通知；旧宿主仍返回普通回显和复制结果。新 SDK 接口需在发布新的 SDK 标签后供第三方引用，已发布的旧 SDK 标签不包含这些类型。

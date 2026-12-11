@@ -301,6 +301,24 @@ func (c *Client) CloseView(ctx context.Context, sessionID string) error {
 	return err
 }
 
+// Start launches the plugin process and completes the initial handshake
+// (initialize, optional configureHost and setTheme) without sending a query.
+func (c *Client) Start(ctx context.Context) error {
+	if err := c.lock(ctx); err != nil {
+		return err
+	}
+	defer func() { <-c.opGate }()
+	if err := c.startLocked(ctx); err != nil {
+		c.fail(err, ctx)
+		return err
+	}
+	c.statsMu.Lock()
+	c.stats.LastUsed = time.Now()
+	c.stats.Error = ""
+	c.statsMu.Unlock()
+	return nil
+}
+
 // HasActivity never starts a process. Older plugins retain the original idle
 // policy; capable plugins may keep live UI until their last window is closed.
 func (c *Client) HasActivity(ctx context.Context) (bool, error) {

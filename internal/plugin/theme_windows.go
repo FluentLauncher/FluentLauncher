@@ -14,22 +14,26 @@ func (c *Client) SetTheme(theme protocol.Theme) {
 	c.themeMu.Lock()
 	c.theme = &theme
 	c.themeMu.Unlock()
+	c.themeDirty.Store(true)
 }
 
 func (c *Client) syncThemeLocked(ctx context.Context) error {
-	if c.cmd == nil || !containsFold(c.capabilities, "theme") {
+	if c.cmd == nil || !c.hasCapability("theme") {
+		c.themeDirty.Store(false)
 		return nil
 	}
 	c.themeMu.Lock()
 	theme := c.theme
 	c.themeMu.Unlock()
 	if theme == nil || (c.sentTheme != nil && *c.sentTheme == *theme) {
+		c.themeDirty.Store(false)
 		return nil
 	}
 	if _, err := c.requestLocked(ctx, "setTheme", reqExecute, *theme, 2*time.Second); err != nil {
 		return err
 	}
 	c.sentTheme = theme
+	c.themeDirty.Store(false)
 	return nil
 }
 

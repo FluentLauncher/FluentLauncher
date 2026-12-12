@@ -200,21 +200,35 @@ type msg struct {
 }
 
 type queryState struct {
-	limit   int
-	results []model.Result
-	err     error
-	done    bool
+	tag  uintptr
+	raw  []byte
+	err  error
+	done bool
 }
 
-// queryStates maps the query window to its state for the shared window
-// procedure. The callback is registered once for the whole process: the
-// runtime's callback table is capped (2000 slots, never recycled), and a
-// NewCallback per search would exhaust it after a couple of thousand
-// keystrokes with Everything enabled.
+type ipcRequest struct {
+	ctx   context.Context
+	text  string
+	limit int
+	reply chan ipcReply
+}
+
+type ipcReply struct {
+	raw []byte
+	err error
+}
+
+// queryStates maps the persistent message window to its active query state.
 var (
 	queryStatesMu sync.Mutex
 	queryStates   = map[uintptr]*queryState{}
+	workerOnce    sync.Once
+	workerCh      chan ipcRequest
+	workerInitErr error
+	workerTagSeq  uintptr
 )
+
+const wmWakeUp = 0x8001 // WM_APP + 1
 
 var queryCallback = syscall.NewCallback(func(hwnd uintptr, message uint32, wParam uintptr, lParam unsafe.Pointer) uintptr {
 	if message != wmCopyData {
@@ -225,50 +239,76 @@ var queryCallback = syscall.NewCallback(func(hwnd uintptr, message uint32, wPara
 	queryStatesMu.Lock()
 	state := queryStates[hwnd]
 	queryStatesMu.Unlock()
-	if state != nil && data.Tag == everythingTag {
+	if state != nil && data.Tag == state.tag {
 		if data.Length < 28 || data.Length > maxReplyBytes || data.Data == nil {
 			state.err = errors.New(locales.EverythingReplySizeInvalid())
 		} else {
 			payload := unsafe.Slice((*byte)(data.Data), int(data.Length))
-			state.results, state.err = parseResults(append([]byte(nil), payload...), state.limit)
+			state.raw = append([]byte(nil), payload...)
 		}
 		state.done = true
 	}
-	procPostMessageW.Call(hwnd, 0, 0, 0)
+	procPostMessageW.Call(hwnd, wmWakeUp, 0, 0)
 	return 1
 })
 
-func query(ctx context.Context, text string, limit int) ([]model.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func ensureIPCWorker() error {
+	workerOnce.Do(func() {
+		workerCh = make(chan ipcRequest)
+		ready := make(chan error, 1)
+		go runIPCWorker(workerCh, ready)
+		workerInitErr = <-ready
+	})
+	return workerInitErr
+}
+
+func runIPCWorker(ch <-chan ipcRequest, ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	everythingName, _ := windows.UTF16PtrFromString(everythingClass)
-	everything, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(everythingName)), 0)
-	if everything == 0 {
-		return nil, errors.New(locales.EverythingClientNotRunning())
-	}
 	className := fmt.Sprintf("FluentLauncher.Everything.%d", time.Now().UnixNano())
 	classPtr, _ := windows.UTF16PtrFromString(className)
 	hinstance, _, _ := procGetModuleHandleW.Call(0)
-	state := &queryState{limit: limit}
 	class := wndClass{
 		WndProc:   queryCallback,
 		Instance:  hinstance,
 		ClassName: classPtr,
 	}
 	if atom, _, err := procRegisterClassW.Call(uintptr(unsafe.Pointer(&class))); atom == 0 {
-		return nil, fmt.Errorf("RegisterClassW: %v", err)
+		ready <- fmt.Errorf("RegisterClassW: %v", err)
+		return
 	}
 	defer procUnregisterClassW.Call(uintptr(unsafe.Pointer(classPtr)), hinstance)
 
 	hwnd, _, err := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(classPtr)), 0, 0,
 		0, 0, 0, 0, ^uintptr(2), 0, hinstance, 0)
 	if hwnd == 0 {
-		return nil, fmt.Errorf("CreateWindowExW: %v", err)
+		ready <- fmt.Errorf("CreateWindowExW: %v", err)
+		return
 	}
+	defer procDestroyWindow.Call(hwnd)
+	ready <- nil
+
+	everythingName, _ := windows.UTF16PtrFromString(everythingClass)
+
+	for req := range ch {
+		raw, qerr := executeIPCOnWindow(req.ctx, hwnd, everythingName, req.text, req.limit)
+		req.reply <- ipcReply{raw: raw, err: qerr}
+	}
+}
+
+func executeIPCOnWindow(ctx context.Context, hwnd uintptr, everythingName *uint16, text string, limit int) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	everything, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(everythingName)), 0)
+	if everything == 0 {
+		return nil, errors.New(locales.EverythingClientNotRunning())
+	}
+
+	workerTagSeq++
+	tag := everythingTag + workerTagSeq
+	state := &queryState{tag: tag}
 	queryStatesMu.Lock()
 	queryStates[hwnd] = state
 	queryStatesMu.Unlock()
@@ -277,30 +317,29 @@ func query(ctx context.Context, text string, limit int) ([]model.Result, error) 
 		delete(queryStates, hwnd)
 		queryStatesMu.Unlock()
 	}()
-	defer procDestroyWindow.Call(hwnd)
+
 	done := make(chan struct{})
 	wakeDone := make(chan struct{})
 	defer func() {
 		close(done)
-		<-wakeDone // never post a cancellation wakeup to a recycled HWND
+		<-wakeDone
 	}()
 	go func() {
 		defer close(wakeDone)
 		select {
 		case <-ctx.Done():
-			procPostMessageW.Call(hwnd, 0, 0, 0)
+			procPostMessageW.Call(hwnd, wmWakeUp, 0, 0)
 		case <-done:
 		}
 	}()
 
-	// The payload carries a terminated UTF-16 string.
 	encoded, err := windows.UTF16FromString(text)
 	if err != nil {
 		return nil, err
 	}
 	payload := make([]byte, 20+len(encoded)*2)
 	binary.LittleEndian.PutUint32(payload[0:], uint32(hwnd))
-	binary.LittleEndian.PutUint32(payload[4:], everythingTag)
+	binary.LittleEndian.PutUint32(payload[4:], uint32(tag))
 	binary.LittleEndian.PutUint32(payload[16:], uint32(limit))
 	for i, r := range encoded {
 		binary.LittleEndian.PutUint16(payload[20+i*2:], r)
@@ -328,7 +367,6 @@ func query(ctx context.Context, text string, limit int) ([]model.Result, error) 
 
 	for !state.done {
 		if err := ctx.Err(); err != nil {
-			procPostMessageW.Call(hwnd, 0, 0, 0)
 			return nil, err
 		}
 		var m msg
@@ -336,12 +374,35 @@ func query(ctx context.Context, text string, limit int) ([]model.Result, error) 
 		if int32(got) <= 0 {
 			return nil, errors.New(locales.EverythingMessageLoopExited())
 		}
+		if m.Message == wmWakeUp {
+			continue
+		}
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	if state.err != nil {
 		return nil, state.err
 	}
-	return state.results, nil
+	return state.raw, nil
+}
+
+func query(ctx context.Context, text string, limit int) ([]model.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := ensureIPCWorker(); err != nil {
+		return nil, err
+	}
+	reply := make(chan ipcReply, 1)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case workerCh <- ipcRequest{ctx: ctx, text: text, limit: limit, reply: reply}:
+	}
+	res := <-reply
+	if res.err != nil {
+		return nil, res.err
+	}
+	return parseResults(res.raw, limit)
 }
 
 func parseResults(payload []byte, limit int) ([]model.Result, error) {

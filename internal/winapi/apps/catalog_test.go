@@ -43,7 +43,7 @@ func TestScanRootDesktopIsShallow(t *testing.T) {
 		}
 	}
 	var titles []string
-	scanRoot(context.Background(), root, false, func(entry model.Entry) {
+	scanRoot(context.Background(), root, false, nil, func(entry model.Entry) {
 		titles = append(titles, entry.Title)
 	})
 	if !slices.Equal(titles, []string{"tool"}) {

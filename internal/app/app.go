@@ -1170,6 +1170,11 @@ func (a *App) updateResults() {
 		return
 	}
 	q := search.RouteTools(search.ParseQuery(query), snap)
+	if q.Scope == search.ScopeAll && a.plugins != nil && a.plugins.HasKeywordPrefix(q.Text) {
+		if _, _, matchedSite := settings.MatchSite(snap.WebSites, q.Text); !matchedSite {
+			q.Scope = search.ScopePlugins
+		}
+	}
 	providers = a.measuredProviders(providers, q, generation)
 	go func() {
 		publications := 0

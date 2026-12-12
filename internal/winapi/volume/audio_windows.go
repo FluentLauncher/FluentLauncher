@@ -172,3 +172,73 @@ func coInitialize() (owned bool, err error) {
 		return false, ole.NewError(hr)
 	}
 }
+
+// audioSession keeps COM initialized and reuses IMMDeviceEnumerator on a single
+// pinned worker thread, avoiding per-notch CoInitializeEx + CoCreateInstance churn.
+type audioSession struct {
+	owned      bool
+	enumerator *wca.IMMDeviceEnumerator
+}
+
+func newAudioSession() *audioSession {
+	owned, err := coInitialize()
+	if err != nil {
+		return &audioSession{}
+	}
+	var enumerator *wca.IMMDeviceEnumerator
+	if err := wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, wca.CLSCTX_ALL,
+		wca.IID_IMMDeviceEnumerator, &enumerator); err != nil {
+		if owned {
+			ole.CoUninitialize()
+		}
+		return &audioSession{}
+	}
+	return &audioSession{owned: owned, enumerator: enumerator}
+}
+
+func (s *audioSession) close() {
+	if s.enumerator != nil {
+		s.enumerator.Release()
+		s.enumerator = nil
+	}
+	if s.owned {
+		ole.CoUninitialize()
+		s.owned = false
+	}
+}
+
+func (s *audioSession) adjust(deltaSteps float32, stepPercent int) (State, error) {
+	if s.enumerator == nil {
+		return Adjust(deltaSteps, stepPercent)
+	}
+	var device *wca.IMMDevice
+	if err := s.enumerator.GetDefaultAudioEndpoint(wca.ERender, wca.EConsole, &device); err != nil {
+		return State{}, fmt.Errorf("GetDefaultAudioEndpoint: %w", err)
+	}
+	defer device.Release()
+
+	var aev *wca.IAudioEndpointVolume
+	if err := device.Activate(wca.IID_IAudioEndpointVolume, wca.CLSCTX_ALL, nil, &aev); err != nil {
+		return State{}, fmt.Errorf("Activate IAudioEndpointVolume: %w", err)
+	}
+	defer aev.Release()
+
+	var current float32
+	if err := aev.GetMasterVolumeLevelScalar(&current); err != nil {
+		return State{}, err
+	}
+	next := nextLevel(current, deltaSteps, stepPercent)
+	if err := aev.SetMasterVolumeLevelScalar(next, nil); err != nil {
+		return State{}, err
+	}
+	muted, err := getMute(aev)
+	if err != nil {
+		return State{}, err
+	}
+	if muted {
+		if err := aev.SetMute(false, nil); err != nil {
+			return State{}, err
+		}
+	}
+	return State{Percent: toPercent(next)}, nil
+}

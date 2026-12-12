@@ -222,6 +222,34 @@ func (m *Manager) Supports(q search.Query) bool {
 	return (q.Scope == search.ScopeAll || q.Scope == search.ScopePlugins) && strings.TrimSpace(q.Text) != ""
 }
 
+// HasKeywordPrefix reports whether text explicitly invokes an enabled plugin
+// via one of its manifest keywords (e.g. "fy", "fy hello", "en word").
+func (m *Manager) HasKeywordPrefix(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, registration := range m.installed {
+		if !containsFold(m.options.EnabledIDs, registration.Manifest.ID) {
+			continue
+		}
+		for _, keyword := range registration.Manifest.Keywords {
+			if keyword == "" {
+				continue
+			}
+			if strings.EqualFold(trimmed, keyword) {
+				return true
+			}
+			if len(trimmed) > len(keyword) && strings.EqualFold(trimmed[:len(keyword)], keyword) && trimmed[len(keyword)] == ' ' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (m *Manager) Search(ctx context.Context, q search.Query, limit int) ([]model.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -39,29 +39,32 @@ type Client struct {
 	executable string
 	id         string
 
-	// The operation gate is cancellable while waiting. Explicit actions share
-	// it with queries but are never superseded by a later search.
-	opGate         chan struct{}
-	queryMu        sync.Mutex
-	querySequence  uint64
-	pendingQuery   context.CancelFunc
-	stderrMu       sync.Mutex
-	cmd            *exec.Cmd
-	stdin          io.WriteCloser
-	stdout         *bufio.Reader
-	job            *job
-	stderr         string
-	closed         bool
-	peer           atomic.Pointer[rpc.Peer]
-	host           HostProvider
-	requiresHost   bool
-	hostReady      atomic.Bool
-	interactive    atomic.Bool
-	settingsEvents atomic.Bool
-	capabilities   []string
-	themeMu        sync.Mutex
-	theme          *protocol.Theme
-	sentTheme      *protocol.Theme // operation-gate protected
+	// opGate guards process lifecycle transitions (start, stop, theme sync, close).
+	// Steady-state RPCs run concurrently over rpc.Peer without holding opGate so
+	// interactive dialogs or canceling queries never stall view events or new searches.
+	opGate           chan struct{}
+	queryMu          sync.Mutex
+	querySequence    uint64
+	pendingQuery     context.CancelFunc
+	stderrMu         sync.Mutex
+	cmd              *exec.Cmd
+	stdin            io.WriteCloser
+	stdout           *bufio.Reader
+	job              *job
+	stderr           string
+	closed           bool
+	peer             atomic.Pointer[rpc.Peer]
+	host             HostProvider
+	requiresHost     bool
+	hostReady        atomic.Bool
+	interactiveCount atomic.Int32
+	settingsEvents   atomic.Bool
+	capsMu           sync.RWMutex
+	capabilities     []string
+	themeMu          sync.Mutex
+	theme            *protocol.Theme
+	sentTheme        *protocol.Theme // opGate protected
+	themeDirty       atomic.Bool
 
 	// statsMu guards stats alone, so the settings page can read a snapshot
 	// while a query is in flight instead of waiting for it.
@@ -99,6 +102,47 @@ func (c *Client) Stats() ClientStats {
 	stats.Stderr = c.stderr
 	c.stderrMu.Unlock()
 	return stats
+}
+
+func (c *Client) hasCapability(name string) bool {
+	c.capsMu.RLock()
+	ok := containsFold(c.capabilities, name)
+	c.capsMu.RUnlock()
+	return ok
+}
+
+func (c *Client) ensurePeer(ctx context.Context) (*rpc.Peer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if peer := c.peer.Load(); peer != nil && !c.themeDirty.Load() {
+		return peer, nil
+	}
+	if err := c.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-c.opGate }()
+	if err := c.startLocked(ctx); err != nil {
+		return nil, err
+	}
+	peer := c.peer.Load()
+	if peer == nil {
+		return nil, errors.New(locales.PluginProcessNotStarted())
+	}
+	return peer, nil
+}
+
+func (c *Client) stopPeer(peer *rpc.Peer) {
+	if peer == nil {
+		return
+	}
+	if err := c.lock(context.Background()); err != nil {
+		return
+	}
+	defer func() { <-c.opGate }()
+	if c.peer.Load() == peer {
+		c.stopLocked()
+	}
 }
 
 func (c *Client) Query(ctx context.Context, query protocol.Query, timeout time.Duration) (protocol.QueryResult, error) {
@@ -160,23 +204,20 @@ func (c *Client) Query(ctx context.Context, query protocol.Query, timeout time.D
 }
 
 func (c *Client) Execute(ctx context.Context, request protocol.ExecuteRequest, timeout time.Duration) error {
-	if err := c.lock(ctx); err != nil {
-		return err
-	}
-	defer func() { <-c.opGate }()
-	if err := c.startLocked(ctx); err != nil {
+	peer, err := c.ensurePeer(ctx)
+	if err != nil {
 		c.fail(err, ctx)
 		return errors.New(locales.PluginExecuteStartFailed(err))
 	}
-	c.interactive.Store(true)
-	defer c.interactive.Store(false)
+	c.interactiveCount.Add(1)
+	defer c.interactiveCount.Add(-1)
 	if c.hostReady.Load() {
 		timeout = max(timeout, 2*time.Minute)
 	}
-	if _, err := c.requestLocked(ctx, "execute", reqExecute, request, timeout); err != nil {
+	if _, err := c.requestPeer(ctx, peer, "execute", reqExecute, request, timeout); err != nil {
 		c.fail(err, ctx)
 		if ctx.Err() == nil {
-			c.stopLocked()
+			c.stopPeer(peer)
 		}
 		return err
 	}
@@ -188,29 +229,26 @@ func (c *Client) Execute(ctx context.Context, request protocol.ExecuteRequest, t
 }
 
 func (c *Client) ExecuteCommand(ctx context.Context, commandID string, timeout time.Duration) error {
-	if err := c.lock(ctx); err != nil {
-		return err
-	}
-	defer func() { <-c.opGate }()
-	if err := c.startLocked(ctx); err != nil {
+	peer, err := c.ensurePeer(ctx)
+	if err != nil {
 		c.fail(err, ctx)
 		return err
 	}
-	if !containsFold(c.capabilities, "executeCommand") {
+	if !c.hasCapability("executeCommand") {
 		err := fmt.Errorf("plugin %s does not support executeCommand; update the plugin", c.id)
 		c.fail(err, ctx)
 		return err
 	}
-	c.interactive.Store(true)
-	defer c.interactive.Store(false)
+	c.interactiveCount.Add(1)
+	defer c.interactiveCount.Add(-1)
 	if c.hostReady.Load() {
 		timeout = max(timeout, 2*time.Minute)
 	}
-	_, err := c.requestLocked(ctx, "executeCommand", reqExecute, protocol.ExecuteCommandRequest{CommandID: commandID}, timeout)
+	_, err = c.requestPeer(ctx, peer, "executeCommand", reqExecute, protocol.ExecuteCommandRequest{CommandID: commandID}, timeout)
 	if err != nil {
 		c.fail(err, ctx)
 		if ctx.Err() == nil {
-			c.stopLocked()
+			c.stopPeer(peer)
 		}
 		return err
 	}
@@ -222,23 +260,20 @@ func (c *Client) ExecuteCommand(ctx context.Context, commandID string, timeout t
 }
 
 func (c *Client) OpenView(ctx context.Context, req protocol.ViewOpenRequest, timeout time.Duration) (protocol.ViewModel, error) {
-	if err := c.lock(ctx); err != nil {
-		return protocol.ViewModel{}, err
-	}
-	defer func() { <-c.opGate }()
-	if err := c.startLocked(ctx); err != nil {
+	peer, err := c.ensurePeer(ctx)
+	if err != nil {
 		c.fail(err, ctx)
 		return protocol.ViewModel{}, err
 	}
-	if !containsFold(c.capabilities, "views.v1") {
+	if !c.hasCapability("views.v1") {
 		err := fmt.Errorf("plugin %s does not support views.v1; update the plugin", c.id)
 		c.fail(err, ctx)
 		return protocol.ViewModel{}, err
 	}
-	c.interactive.Store(true)
-	defer c.interactive.Store(false)
+	c.interactiveCount.Add(1)
+	defer c.interactiveCount.Add(-1)
 	timeout = max(timeout, 10*time.Second)
-	raw, err := c.requestLocked(ctx, "openView", reqExecute, req, timeout)
+	raw, err := c.requestPeer(ctx, peer, "openView", reqExecute, req, timeout)
 	if err != nil {
 		c.fail(err, ctx)
 		return protocol.ViewModel{}, err
@@ -255,25 +290,22 @@ func (c *Client) OpenView(ctx context.Context, req protocol.ViewOpenRequest, tim
 }
 
 func (c *Client) SendViewEvent(ctx context.Context, event protocol.ViewEvent, timeout time.Duration) (protocol.ViewEventResult, error) {
-	if err := c.lock(ctx); err != nil {
-		return protocol.ViewEventResult{}, err
-	}
-	defer func() { <-c.opGate }()
-	if err := c.startLocked(ctx); err != nil {
+	peer, err := c.ensurePeer(ctx)
+	if err != nil {
 		c.fail(err, ctx)
 		return protocol.ViewEventResult{}, err
 	}
-	if !containsFold(c.capabilities, "views.v1") {
+	if !c.hasCapability("views.v1") {
 		return protocol.ViewEventResult{}, fmt.Errorf("plugin %s does not support views.v1", c.id)
 	}
-	c.interactive.Store(true)
-	defer c.interactive.Store(false)
+	c.interactiveCount.Add(1)
+	defer c.interactiveCount.Add(-1)
 	if c.hostReady.Load() {
 		timeout = max(timeout, 2*time.Minute)
 	} else {
 		timeout = max(timeout, 15*time.Second)
 	}
-	raw, err := c.requestLocked(ctx, "viewEvent", reqExecute, event, timeout)
+	raw, err := c.requestPeer(ctx, peer, "viewEvent", reqExecute, event, timeout)
 	if err != nil {
 		c.fail(err, ctx)
 		return protocol.ViewEventResult{}, err
@@ -290,14 +322,11 @@ func (c *Client) SendViewEvent(ctx context.Context, event protocol.ViewEvent, ti
 }
 
 func (c *Client) CloseView(ctx context.Context, sessionID string) error {
-	if err := c.lock(ctx); err != nil {
-		return err
-	}
-	defer func() { <-c.opGate }()
-	if c.cmd == nil || !containsFold(c.capabilities, "views.v1") {
+	peer := c.peer.Load()
+	if peer == nil || !c.hasCapability("views.v1") {
 		return nil
 	}
-	_, err := c.requestLocked(ctx, "closeView", reqExecute, protocol.ViewCloseRequest{SessionID: sessionID}, 2*time.Second)
+	_, err := c.requestPeer(ctx, peer, "closeView", reqExecute, protocol.ViewCloseRequest{SessionID: sessionID}, 2*time.Second)
 	return err
 }
 
@@ -322,14 +351,11 @@ func (c *Client) Start(ctx context.Context) error {
 // HasActivity never starts a process. Older plugins retain the original idle
 // policy; capable plugins may keep live UI until their last window is closed.
 func (c *Client) HasActivity(ctx context.Context) (bool, error) {
-	if err := c.lock(ctx); err != nil {
-		return false, err
-	}
-	defer func() { <-c.opGate }()
-	if c.cmd == nil || !containsFold(c.capabilities, "activity") {
+	peer := c.peer.Load()
+	if peer == nil || !c.hasCapability("activity") {
 		return false, nil
 	}
-	raw, err := c.requestLocked(ctx, "activity", reqExecute, nil, time.Second)
+	raw, err := c.requestPeer(ctx, peer, "activity", reqExecute, nil, time.Second)
 	if err != nil {
 		c.fail(err, ctx)
 		return false, err
@@ -413,7 +439,7 @@ func (c *Client) startLocked(ctx context.Context) error {
 		if provider == nil || !c.hostReady.Load() {
 			return nil, &rpc.Error{Code: -32601, Message: "host services are unavailable"}
 		}
-		return provider.Call(ctx, method, params, c.interactive.Load())
+		return provider.Call(ctx, method, params, c.interactiveCount.Load() > 0)
 	}))
 	c.stderrMu.Lock()
 	c.stderr = ""
@@ -433,13 +459,15 @@ func (c *Client) startLocked(ctx context.Context) error {
 		c.stopLocked()
 		return err
 	}
+	c.capsMu.Lock()
 	c.capabilities = append([]string(nil), initialized.Capabilities...)
-	if c.requiresHost && (c.host == nil || !containsFold(c.capabilities, "hostServices.v1")) {
+	c.capsMu.Unlock()
+	if c.requiresHost && (c.host == nil || !c.hasCapability("hostServices.v1")) {
 		c.stopLocked()
 		return fmt.Errorf("plugin %s requires negotiated host services; update the plugin and launcher", c.id)
 	}
-	c.settingsEvents.Store(containsFold(c.capabilities, "settings"))
-	if c.host != nil && containsFold(c.capabilities, "hostServices.v1") {
+	c.settingsEvents.Store(c.hasCapability("settings"))
+	if c.host != nil && c.hasCapability("hostServices.v1") {
 		configuration, err := c.host.Configuration()
 		if err != nil {
 			c.stopLocked()
@@ -494,7 +522,39 @@ var (
 	}
 )
 
-// requestLocked waits on the session peer; only its reader consumes stdout.
+// requestPeer invokes method on peer without holding opGate; unrecoverable
+// transport/timeout failures tear down that specific peer under opGate.
+func (c *Client) requestPeer(ctx context.Context, peer *rpc.Peer, method string, text requestText, params any, timeout time.Duration) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if peer == nil {
+		return nil, errors.New(locales.PluginProcessNotStarted())
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	result, err := peer.Call(requestCtx, method, params, cancelGrace)
+	if err == nil {
+		return result, nil
+	}
+	if errors.Is(err, rpc.ErrUnresponsive) {
+		c.stopPeer(peer)
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("%s: %w", text.cancel(), ctx.Err())
+	}
+	if requestCtx.Err() != nil {
+		c.stopPeer(peer)
+		return nil, errors.New(text.timeout(timeout.Milliseconds()))
+	}
+	if errors.Is(err, io.EOF) {
+		c.stopPeer(peer)
+		return nil, errors.New(locales.PluginExitedNoResult())
+	}
+	return nil, err
+}
+
+// requestLocked waits on the session peer while opGate is held (handshake/theme).
 func (c *Client) requestLocked(ctx context.Context, method string, text requestText, params any, timeout time.Duration) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -513,7 +573,7 @@ func (c *Client) requestLocked(ctx context.Context, method string, text requestT
 		c.stopLocked()
 	}
 	if ctx.Err() != nil {
-		return nil, errors.New(text.cancel())
+		return nil, fmt.Errorf("%s: %w", text.cancel(), ctx.Err())
 	}
 	if requestCtx.Err() != nil {
 		c.stopLocked()

@@ -4,8 +4,10 @@ package everything
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/windows/registry"
 
@@ -28,10 +30,25 @@ const (
 	otherScore  = 150
 )
 
-// queryText appends the configured exclusions to a user query.
-func queryText(text string, excludes []string) string {
+var (
+	excludeSuffixMu     sync.Mutex
+	cachedExcludesInput []string
+	cachedExcludeSuffix string
+)
+
+func excludeSuffix(excludes []string) string {
+	if len(excludes) == 0 {
+		return ""
+	}
+	excludeSuffixMu.Lock()
+	if slices.Equal(cachedExcludesInput, excludes) {
+		suffix := cachedExcludeSuffix
+		excludeSuffixMu.Unlock()
+		return suffix
+	}
+	excludeSuffixMu.Unlock()
+
 	var b strings.Builder
-	b.WriteString(text)
 	for _, exclude := range excludes {
 		exclude = strings.TrimSpace(exclude)
 		if expanded, err := registry.ExpandString(exclude); err == nil {
@@ -44,7 +61,22 @@ func queryText(text string, excludes []string) string {
 		b.WriteString(exclude)
 		b.WriteString(`"`)
 	}
-	return b.String()
+	suffix := b.String()
+
+	excludeSuffixMu.Lock()
+	cachedExcludesInput = slices.Clone(excludes)
+	cachedExcludeSuffix = suffix
+	excludeSuffixMu.Unlock()
+	return suffix
+}
+
+// queryText appends the configured exclusions to a user query.
+func queryText(text string, excludes []string) string {
+	suffix := excludeSuffix(excludes)
+	if suffix == "" {
+		return text
+	}
+	return text + suffix
 }
 
 // prefixQuery restricts a plain single word to file names starting with it.
@@ -61,24 +93,33 @@ func prefixQuery(text string) (string, bool) {
 func rankResults(results []model.Result, text string, limit int) []model.Result {
 	tokens := queryTokens(text)
 	seen := make(map[string]bool, len(results))
-	out := make([]model.Result, 0, len(results))
+	type rankedItem struct {
+		result     model.Result
+		lowerTitle string
+	}
+	ranked := make([]rankedItem, 0, len(results))
 	for _, result := range results {
 		key := strings.ToLower(result.Entry.LaunchTarget)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		result.Score = fileScore(result.Entry, tokens)
-		out = append(out, result)
+		lowerName := strings.ToLower(result.Entry.Title)
+		result.Score = fileScoreLower(result.Entry, lowerName, tokens)
+		ranked = append(ranked, rankedItem{result: result, lowerTitle: lowerName})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].result.Score != ranked[j].result.Score {
+			return ranked[i].result.Score > ranked[j].result.Score
 		}
-		return strings.ToLower(out[i].Entry.Title) < strings.ToLower(out[j].Entry.Title)
+		return ranked[i].lowerTitle < ranked[j].lowerTitle
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	if len(ranked) > limit {
+		ranked = ranked[:limit]
+	}
+	out := make([]model.Result, len(ranked))
+	for i, item := range ranked {
+		out[i] = item.result
 	}
 	return out
 }
@@ -98,10 +139,17 @@ func queryTokens(text string) []string {
 }
 
 func fileScore(entry model.Entry, tokens []string) int {
-	name := strings.ToLower(entry.Title)
+	return fileScoreLower(entry, strings.ToLower(entry.Title), tokens)
+}
+
+func fileScoreLower(entry model.Entry, name string, tokens []string) int {
+	ext := ""
 	stem := name
 	if entry.Kind != model.Directory {
-		stem = strings.TrimSuffix(name, filepath.Ext(name))
+		ext = filepath.Ext(name)
+		if ext != "" {
+			stem = name[:len(name)-len(ext)]
+		}
 	}
 	score := otherScore
 	if len(tokens) > 0 {
@@ -113,7 +161,7 @@ func fileScore(entry model.Entry, tokens []string) int {
 	switch {
 	case entry.Kind == model.Directory:
 		score += 150
-	case launchableExt(name):
+	case isLaunchableExt(ext):
 		score += 200
 	}
 	return score - min(strings.Count(entry.LaunchTarget, `\`), 10)*5
@@ -136,8 +184,8 @@ func nameMatch(name, stem, token string) int {
 	return otherScore
 }
 
-func launchableExt(name string) bool {
-	switch filepath.Ext(name) {
+func isLaunchableExt(ext string) bool {
+	switch ext {
 	case ".exe", ".lnk", ".com", ".bat", ".cmd", ".msc", ".cpl", ".appref-ms", ".url":
 		return true
 	}

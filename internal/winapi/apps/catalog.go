@@ -103,11 +103,7 @@ func (c *Catalog) Discover(ctx context.Context) ([]model.Entry, error) {
 	// Their IDs come from the shortcut target, not shell:AppsFolder, so a
 	// shortcut that the Start menu also has is recognized by its name.
 	for _, root := range desktopRoots() {
-		scanRoot(ctx, root, false, func(entry model.Entry) {
-			if !installedNames[strings.ToLower(entry.Title)] {
-				add(entry)
-			}
-		})
+		scanRoot(ctx, root, false, installedNames, add)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -119,14 +115,21 @@ func (c *Catalog) Discover(ctx context.Context) ([]model.Entry, error) {
 		if root == "" {
 			continue
 		}
-		scanRoot(ctx, root, true, add)
+		scanRoot(ctx, root, true, nil, add)
 	}
 	if options.IncludePath {
+		seenPath := make(map[string]bool)
 		for _, root := range filepath.SplitList(os.Getenv("PATH")) {
 			root = strings.Trim(root, "\" ")
-			if root != "" {
-				scanRoot(ctx, root, false, add)
+			if root == "" {
+				continue
 			}
+			key := strings.ToLower(filepath.Clean(root))
+			if seenPath[key] {
+				continue
+			}
+			seenPath[key] = true
+			scanRoot(ctx, root, false, nil, add)
 		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
@@ -141,7 +144,7 @@ func (c *Catalog) setWarning(message string) {
 	c.mu.Unlock()
 }
 
-func scanRoot(ctx context.Context, root string, recursive bool, add func(model.Entry)) {
+func scanRoot(ctx context.Context, root string, recursive bool, skipNames map[string]bool, add func(model.Entry)) {
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
 		return
@@ -165,9 +168,15 @@ func scanRoot(ctx context.Context, root string, recursive bool, add func(model.E
 		if !launchable(path) {
 			return nil
 		}
+		base := filepath.Base(path)
+		ext := filepath.Ext(base)
+		title := strings.TrimSuffix(base, ext)
+		if skipNames != nil && skipNames[strings.ToLower(title)] {
+			return nil
+		}
 		identity, arguments := path, ""
 		var aliases []string
-		if strings.EqualFold(filepath.Ext(path), ".lnk") {
+		if strings.EqualFold(ext, ".lnk") {
 			if target, ok := shortcut.Resolve(path); ok {
 				identity, arguments = target.Path, target.Arguments
 				name := strings.TrimSuffix(filepath.Base(target.Path), filepath.Ext(target.Path))
@@ -178,7 +187,7 @@ func scanRoot(ctx context.Context, root string, recursive bool, add func(model.E
 		}
 		add(model.Entry{
 			ID:           appID(identity, arguments),
-			Title:        strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+			Title:        title,
 			Subtitle:     path,
 			LaunchTarget: path,
 			Aliases:      aliases,

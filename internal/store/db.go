@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -178,35 +179,61 @@ func (d *DB) LoadFileIndex(ctx context.Context) ([]model.Entry, error) {
 	return entries, nil
 }
 
-// SaveFileIndex replaces the whole table in one transaction, so a failed
-// batch cannot leave the index empty.
+const fileIndexBatchSize = 250
+
+// SaveFileIndex replaces the whole table in one transaction using batched
+// multi-row inserts so 100k rows complete in ~400 statements instead of 100k.
 func (d *DB) SaveFileIndex(ctx context.Context, entries []model.Entry) error {
-	statements := make([]sqlite.Statement, 0, len(entries)+1)
+	statements := make([]sqlite.Statement, 0, 1+(len(entries)+fileIndexBatchSize-1)/fileIndexBatchSize)
 	statements = append(statements, sqlite.Statement{SQL: `DELETE FROM file_index`})
-	for _, entry := range entries {
-		statements = append(statements, insertFile(entry))
-	}
+	statements = appendFileInserts(statements, entries)
 	_, err := d.db.Transaction(ctx, statements)
 	return err
 }
 
 func (d *DB) UpdateFileIndex(ctx context.Context, added []model.Entry, removed []string) error {
-	statements := make([]sqlite.Statement, 0, len(removed)+len(added))
-	for _, path := range removed {
-		statements = append(statements, sqlite.Statement{SQL: `DELETE FROM file_index WHERE path=?`, Args: []any{path}})
+	if len(added) == 0 && len(removed) == 0 {
+		return nil
 	}
-	for _, entry := range added {
-		statements = append(statements, insertFile(entry))
+	statements := make([]sqlite.Statement, 0, (len(removed)+fileIndexBatchSize-1)/fileIndexBatchSize+(len(added)+fileIndexBatchSize-1)/fileIndexBatchSize)
+	for start := 0; start < len(removed); start += fileIndexBatchSize {
+		end := min(start+fileIndexBatchSize, len(removed))
+		chunk := removed[start:end]
+		args := make([]any, len(chunk))
+		var sb strings.Builder
+		sb.WriteString(`DELETE FROM file_index WHERE path IN (`)
+		for i, path := range chunk {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteByte('?')
+			args[i] = path
+		}
+		sb.WriteByte(')')
+		statements = append(statements, sqlite.Statement{SQL: sb.String(), Args: args})
 	}
+	statements = appendFileInserts(statements, added)
 	_, err := d.db.Transaction(ctx, statements)
 	return err
 }
 
-func insertFile(entry model.Entry) sqlite.Statement {
-	return sqlite.Statement{
-		SQL:  `INSERT OR REPLACE INTO file_index(path, title, is_directory) VALUES(?, ?, ?)`,
-		Args: []any{entry.LaunchTarget, entry.Title, boolInt(entry.Kind == model.Directory)},
+func appendFileInserts(statements []sqlite.Statement, entries []model.Entry) []sqlite.Statement {
+	for start := 0; start < len(entries); start += fileIndexBatchSize {
+		end := min(start+fileIndexBatchSize, len(entries))
+		chunk := entries[start:end]
+		args := make([]any, 0, len(chunk)*3)
+		var sb strings.Builder
+		sb.WriteString(`INSERT OR REPLACE INTO file_index(path, title, is_directory) VALUES `)
+		for i, entry := range chunk {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString(`(?,?,?)`)
+			args = append(args, entry.LaunchTarget, entry.Title, boolInt(entry.Kind == model.Directory))
+		}
+		statements = append(statements, sqlite.Statement{SQL: sb.String(), Args: args})
 	}
+	return statements
 }
 
 // FileEntry builds the entry the file index stores.

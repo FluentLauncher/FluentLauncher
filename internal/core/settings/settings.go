@@ -272,7 +272,7 @@ func DefaultPluginOptions() PluginOptions {
 		GlobalQueryIDs:     []string{},
 		QueryTimeoutMs:     1500,
 		MaxResults:         20,
-		IdleSeconds:        120,
+		IdleSeconds:        600,
 		MaxActiveProcesses: 5,
 	}
 }

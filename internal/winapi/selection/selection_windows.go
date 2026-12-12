@@ -7,6 +7,7 @@ package selection
 import (
 	"context"
 	"errors"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -52,13 +53,32 @@ type Clipboard interface {
 	WriteText(string)
 }
 
-// Capture copies the foreground selection via Ctrl+C and restores the previous
-// text clipboard afterwards. Callers must only invoke it from explicit user actions.
+const maxClipboardBackupBytes = 1 << 20
+
+// Capture tries Windows UI Automation first (fast, zero clipboard disruption),
+// falling back to Ctrl+C with previous text clipboard restoration.
 func Capture(ctx context.Context, clip Clipboard) (string, error) {
 	if clip == nil {
 		return "", errors.New("clipboard is unavailable")
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if text, ok := captureViaUIA(); ok && strings.TrimSpace(text) != "" {
+		return text, nil
+	}
 	return captureWith(ctx, clip, waitModifiersReleased, clipboardSeq, sendCtrlC)
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 func captureWith(
@@ -72,6 +92,9 @@ func captureWith(
 		return "", err
 	}
 	previous := clip.ReadText()
+	if len(previous) > maxClipboardBackupBytes {
+		previous = ""
+	}
 	beforeSeq := seqFn()
 
 	waitMods(ctx)
@@ -84,6 +107,7 @@ func captureWith(
 
 	deadline := time.Now().Add(280 * time.Millisecond)
 	changed := false
+	step := 2 * time.Millisecond
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -92,15 +116,25 @@ func captureWith(
 			changed = true
 			break
 		}
-		time.Sleep(15 * time.Millisecond)
+		if err := sleepWithContext(ctx, step); err != nil {
+			return "", err
+		}
+		if step < 8*time.Millisecond {
+			step *= 2
+		}
 	}
 
 	if !changed {
 		return "", nil
 	}
-	// Brief settle for slow Electron/Chromium clipboard writers.
-	time.Sleep(15 * time.Millisecond)
 	selected := clip.ReadText()
+	if selected == "" {
+		// Brief settle retry only for slow Electron/Chromium delayed clipboard writers.
+		if err := sleepWithContext(ctx, 15*time.Millisecond); err != nil {
+			return "", err
+		}
+		selected = clip.ReadText()
+	}
 
 	// Restore previous text clipboard without disturbing the returned selection.
 	if previous != "" && previous != selected {
@@ -112,6 +146,7 @@ func captureWith(
 func waitModifiersReleased(ctx context.Context) {
 	keys := []int{vkMenu, vkShift, vkLWin, vkRWin, vkControl}
 	deadline := time.Now().Add(350 * time.Millisecond)
+	step := 3 * time.Millisecond
 	for time.Now().Before(deadline) {
 		if ctx.Err() != nil {
 			return
@@ -127,7 +162,12 @@ func waitModifiersReleased(ctx context.Context) {
 		if !anyDown {
 			return
 		}
-		time.Sleep(15 * time.Millisecond)
+		if sleepWithContext(ctx, step) != nil {
+			return
+		}
+		if step < 10*time.Millisecond {
+			step += 2 * time.Millisecond
+		}
 	}
 }
 

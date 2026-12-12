@@ -17,6 +17,7 @@ type SettingDefinition struct {
 	ID          string          `json:"id"`
 	Title       string          `json:"title"`
 	Description string          `json:"description,omitempty"`
+	Group       string          `json:"group,omitempty"`
 	Type        string          `json:"type"` // text, bool, choice, number
 	Default     json.RawMessage `json:"default"`
 	Options     []string        `json:"options,omitempty"`
@@ -63,7 +64,7 @@ func (s SettingDefinition) ValidateValue(value json.RawMessage) error {
 }
 
 func (m Manifest) validateHostMetadata() error {
-	if len(m.HostServices) > 32 || len(m.RequiredHostServices) > 32 || len(m.Settings) > 50 {
+	if len(m.HostServices) > 32 || len(m.RequiredHostServices) > 32 || len(m.Settings) > 60 {
 		return errors.New("too much plugin host metadata")
 	}
 	seen := map[string]bool{}
@@ -80,7 +81,7 @@ func (m Manifest) validateHostMetadata() error {
 	}
 	seen = map[string]bool{}
 	for _, setting := range m.Settings {
-		if !ValidID(setting.ID) || seen[setting.ID] || strings.TrimSpace(setting.Title) == "" || len(setting.Title) > 400 || len(setting.Description) > 4000 || len(setting.Options) > 100 {
+		if !ValidID(setting.ID) || seen[setting.ID] || strings.TrimSpace(setting.Title) == "" || len(setting.Title) > 400 || len(setting.Description) > 4000 || len(setting.Group) > 100 || len(setting.Options) > 100 {
 			return errors.New("invalid plugin settings schema")
 		}
 		if setting.Min != nil && setting.Max != nil && *setting.Min > *setting.Max {

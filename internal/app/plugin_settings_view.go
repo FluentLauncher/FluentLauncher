@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +24,39 @@ type pluginSettingWrite struct {
 	value    json.RawMessage
 	epoch    *atomic.Uint64
 	timer    *time.Timer
+}
+
+type pluginSettingGroup struct {
+	title string
+	items []protocol.SettingDefinition
+}
+
+func groupPluginSettings(defs []protocol.SettingDefinition) []pluginSettingGroup {
+	var groups []pluginSettingGroup
+	index := map[string]int{}
+	for _, d := range defs {
+		g := strings.TrimSpace(d.Group)
+		if idx, ok := index[g]; ok {
+			groups[idx].items = append(groups[idx].items, d)
+		} else {
+			index[g] = len(groups)
+			groups = append(groups, pluginSettingGroup{title: g, items: []protocol.SettingDefinition{d}})
+		}
+	}
+	return groups
+}
+
+func pluginSettingNumberStep(def protocol.SettingDefinition) float64 {
+	if def.Min != nil && def.Max != nil {
+		span := *def.Max - *def.Min
+		if span > 0 && span <= 2.0 {
+			return 0.05
+		}
+		if span > 0 && span <= 10.0 {
+			return 0.1
+		}
+	}
+	return 1
 }
 
 func (a *App) pluginSettings(c *ui.Context, manifest protocol.Manifest) {
@@ -68,52 +102,109 @@ func (a *App) pluginSettings(c *ui.Context, manifest protocol.Manifest) {
 			})
 		}()
 	}
-	ui.Text(c, locales.MarketConfig()).Bold().TextColor(c.Theme().Text)
+
+	theme := c.Theme()
+	ui.Text(c, locales.MarketConfig()).Bold().TextColor(theme.Text)
 	if a.market.configLoading {
-		ui.Text(c, locales.PluginCatalogLoading()).TextColor(c.Theme().TextMuted)
+		ui.Text(c, locales.PluginCatalogLoading()).TextColor(theme.TextMuted)
 		return
 	}
-	for _, definition := range manifest.Settings {
-		value := a.market.configValues[definition.ID]
-		if value == nil {
-			continue
+
+	groups := groupPluginSettings(manifest.Settings)
+	ui.Column(c).Gap(theme.Space(3)).Children(func() {
+		for gi, grp := range groups {
+			c.Key(manifest.ID + ":grp:" + grp.title)
+			ui.Column(c).Gap(theme.Space(2)).Children(func() {
+				if grp.title != "" {
+					if gi > 0 {
+						ui.Box(c).Height(theme.Space(1))
+					}
+					ui.Text(c, grp.title).FontSize(theme.FontSize * 0.95).Bold().TextColor(theme.Accent)
+				}
+				// Lay out settings in compact 2-column rows so rich plugin configs stay scannable.
+				for i := 0; i < len(grp.items); i += 2 {
+					left := grp.items[i]
+					hasRight := i+1 < len(grp.items)
+					c.Key(manifest.ID + ":row:" + left.ID)
+					ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Stretch).Children(func() {
+						a.pluginSettingCard(c, manifest, left)
+						if hasRight {
+							a.pluginSettingCard(c, manifest, grp.items[i+1])
+						} else {
+							ui.Box(c).Grow(1).Shrink(1).MinWidth(0)
+						}
+					})
+				}
+			})
 		}
-		c.Key(definition.ID)
-		settingRow(c, definition.Title, definition.Description, func(c *ui.Context) {
-			changed := func() {
-				var next any
-				switch definition.Type {
-				case "bool":
-					next = value.enabled
-				case "number":
-					next = value.number
-				case "choice":
-					next = value.text
-				default:
-					next = value.text
+	})
+}
+
+func (a *App) pluginSettingCard(c *ui.Context, manifest protocol.Manifest, definition protocol.SettingDefinition) {
+	theme := c.Theme()
+	value := a.market.configValues[definition.ID]
+	if value == nil {
+		ui.Box(c).Grow(1).Shrink(1).MinWidth(0)
+		return
+	}
+	c.Key(definition.ID)
+	changed := func() {
+		var next any
+		switch definition.Type {
+		case "bool":
+			next = value.enabled
+		case "number":
+			next = value.number
+		case "choice":
+			next = value.text
+		default:
+			next = value.text
+		}
+		data, _ := json.Marshal(next)
+		a.savePluginSetting(manifest, definition.ID, data)
+	}
+
+	ui.Column(c).
+		Grow(1).Shrink(1).MinWidth(0).
+		Padding(theme.Space(2.5), theme.Space(3)).
+		Background(theme.Surface).
+		Border(1, theme.Border).
+		Radius(theme.Radius).
+		Gap(theme.Space(1.5)).
+		Children(func() {
+			if definition.Type == "bool" {
+				ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, definition.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
+					ui.Switch(c, &value.enabled).Label(definition.Title).OnChange(changed)
+				})
+				if definition.Description != "" {
+					ui.Text(c, definition.Description).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Wrap()
 				}
-				data, _ := json.Marshal(next)
-				a.savePluginSetting(manifest, definition.ID, data)
+				return
 			}
-			switch definition.Type {
-			case "bool":
-				ui.Switch(c, &value.enabled).Label(definition.Title).OnChange(changed)
-			case "choice":
-				ui.Select(c, &value.text, definition.Options).Label(definition.Title).OnChange(changed)
-			case "number":
-				min, max := -1e9, 1e9
-				if definition.Min != nil {
-					min = *definition.Min
+
+			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, definition.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
+				switch definition.Type {
+				case "choice":
+					ui.Select(c, &value.text, definition.Options).Label(definition.Title).OnChange(changed)
+				case "number":
+					minV, maxV := -1e9, 1e9
+					if definition.Min != nil {
+						minV = *definition.Min
+					}
+					if definition.Max != nil {
+						maxV = *definition.Max
+					}
+					ui.NumberInput(c, &value.number, minV, maxV, pluginSettingNumberStep(definition)).Width(110).Label(definition.Title).OnChange(changed)
+				default:
+					ui.TextInput(c, &value.text).Width(155).Label(definition.Title).OnChange(changed)
 				}
-				if definition.Max != nil {
-					max = *definition.Max
-				}
-				ui.NumberInput(c, &value.number, min, max, 1).Width(150).Label(definition.Title).OnChange(changed)
-			default:
-				ui.TextInput(c, &value.text).Width(220).Label(definition.Title).OnChange(changed)
+			})
+			if definition.Description != "" {
+				ui.Text(c, definition.Description).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Wrap()
 			}
 		})
-	}
 }
 
 func (a *App) savePluginSetting(manifest protocol.Manifest, key string, value json.RawMessage) {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"reflect"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -64,7 +63,7 @@ func (a *App) deliverQuery(value queryDelivery) {
 		a.resultsQuery = value.query
 		a.preferredResultID = ""
 	}
-	if queryChanged || !reflect.DeepEqual(a.results, value.update.Results) {
+	if queryChanged || !search.ResultsEqual(a.results, value.update.Results) {
 		a.setResults(value.update.Results)
 	}
 	if queryChanged {
@@ -100,7 +99,7 @@ func (p measuredProvider) Search(ctx context.Context, q search.Query, limit int)
 }
 
 func (a *App) measuredProviders(providers []search.Provider, q search.Query, generation int64) []search.Provider {
-	if a.diagnostics == nil {
+	if a.diagnostics == nil || !a.diagnostics.Active() {
 		return providers
 	}
 	a.diagnostics.Logger.Debug("query_started", "query_id", generation, "scope", q.Scope, "length", utf8.RuneCountInString(q.Text))

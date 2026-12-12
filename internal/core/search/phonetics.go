@@ -8,9 +8,33 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+var normalPinyinArgs = gopinyin.NewArgs()
+
 // Normalize applies NFKC and lower case, as the C# launcher does.
+// Pure ASCII strings skip NFKC and avoid allocating when already lowercase.
 func Normalize(text string) string {
-	return strings.ToLower(norm.NFKC.String(text))
+	hasUpper := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c >= 0x80 {
+			return strings.ToLower(norm.NFKC.String(text))
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return text
+	}
+	buf := make([]byte, len(text))
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	return string(buf)
 }
 
 // Phonetics returns the normalized title, full pinyin, initials and acronym.
@@ -19,7 +43,7 @@ func Phonetics(text string) (title, py, initials, acronym string) {
 	if !HasHan(text) {
 		// Most file names are Han-free: skip the per-rune pinyin pass and
 		// its two slice allocations entirely.
-		short := Normalize(buildAcronym(text, nil, false))
+		short := Normalize(buildAcronymASCIIOrRunes(text, nil, nil, false))
 		if short != "" && short != title {
 			acronym = short
 		} else {
@@ -28,30 +52,34 @@ func Phonetics(text string) (title, py, initials, acronym string) {
 		return title, title, title, acronym
 	}
 	runes := []rune(text)
-	full := make([]string, len(runes))
-	initial := make([]string, len(runes))
-	args := gopinyin.NewArgs()
+	initialPerRune := make([]byte, len(runes))
+	var fullBuf, initBuf strings.Builder
+	fullBuf.Grow(len(text) * 2)
+	initBuf.Grow(len(runes))
 	hasHan := false
 	for i, r := range runes {
 		if !IsHan(r) {
-			full[i] = string(r)
-			initial[i] = string(r)
+			fullBuf.WriteRune(r)
+			initBuf.WriteRune(r)
 			continue
 		}
 		hasHan = true
-		args.Style = gopinyin.Normal
-		full[i] = strings.Join(gopinyin.LazyPinyin(string(r), args), "")
-		args.Style = gopinyin.FirstLetter
-		initial[i] = strings.Join(gopinyin.LazyPinyin(string(r), args), "")
+		pys := gopinyin.SinglePinyin(r, normalPinyinArgs)
+		if len(pys) > 0 && len(pys[0]) > 0 {
+			p := pys[0]
+			fullBuf.WriteString(p)
+			initBuf.WriteByte(p[0])
+			initialPerRune[i] = p[0]
+		}
 	}
 	if hasHan {
-		py = Normalize(strings.Join(full, ""))
-		initials = Normalize(strings.Join(initial, ""))
-		acronym = buildAcronym(text, initial, true)
+		py = Normalize(fullBuf.String())
+		initials = Normalize(initBuf.String())
+		acronym = buildAcronymASCIIOrRunes(text, runes, initialPerRune, true)
 	} else {
 		py = title
 		initials = title
-		acronym = buildAcronym(text, nil, false)
+		acronym = buildAcronymASCIIOrRunes(text, runes, nil, false)
 	}
 	short := Normalize(acronym)
 	switch short {
@@ -65,13 +93,32 @@ func Phonetics(text string) (title, py, initials, acronym string) {
 	return title, py, initials, acronym
 }
 
-func buildAcronym(text string, initials []string, hasHan bool) string {
+func buildAcronymASCIIOrRunes(text string, runes []rune, initials []byte, hasHan bool) string {
+	if !hasHan && isPureASCII(text) {
+		var b strings.Builder
+		for i := 0; i < len(text); i++ {
+			c := text[i]
+			if !isASCIIAlnum(c) {
+				continue
+			}
+			prev := byte(' ')
+			if i > 0 {
+				prev = text[i-1]
+			}
+			if !isASCIIAlnum(prev) || (c >= 'A' && c <= 'Z' && prev >= 'a' && prev <= 'z') {
+				b.WriteByte(c)
+			}
+		}
+		return b.String()
+	}
+	if runes == nil {
+		runes = []rune(text)
+	}
 	var b strings.Builder
-	runes := []rune(text)
 	for i, r := range runes {
 		if IsHan(r) {
-			if hasHan && len(initials) == len(runes) {
-				b.WriteString(initials[i])
+			if hasHan && i < len(initials) && initials[i] != 0 {
+				b.WriteByte(initials[i])
 			}
 			continue
 		}
@@ -88,6 +135,19 @@ func buildAcronym(text string, initials []string, hasHan bool) string {
 		}
 	}
 	return b.String()
+}
+
+func isPureASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlnum(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
 // HasHan reports whether text contains a Han character.

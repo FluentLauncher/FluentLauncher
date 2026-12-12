@@ -203,10 +203,7 @@ func (a *App) runPluginCommand(command shortcutCommand) {
 }
 
 func (a *App) pluginShortcuts(c *ui.Context) {
-	for _, command := range a.shortcutCommands(a.settings) {
-		if command.PluginID == "" || command.Scope != shortcuts.Search || !command.Available {
-			continue
-		}
+	for _, command := range a.ensureShortcutCache().pluginSearch {
 		if a.shortcut(c, command.ID) {
 			a.runPluginCommand(command)
 			return

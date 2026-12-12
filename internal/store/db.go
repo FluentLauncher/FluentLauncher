@@ -58,6 +58,8 @@ func (d *DB) initialize(ctx context.Context) error {
 	if _, err := d.db.Query(ctx, "PRAGMA journal_mode = WAL"); err != nil {
 		return err
 	}
+	_, _ = d.db.Execute(ctx, "PRAGMA synchronous = NORMAL")
+	_, _ = d.db.Execute(ctx, "PRAGMA temp_store = MEMORY")
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS entry_profiles (

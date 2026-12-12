@@ -25,6 +25,12 @@ var resolvedSystemTargets = sync.OnceValue(func() map[systemsearch.Target]string
 	return resolved
 })
 
+// WarmSystemTargets resolves system search targets once in the background so
+// the first search keystroke does not pay filesystem and registry probing cost.
+func WarmSystemTargets() {
+	_ = resolvedSystemTargets()
+}
+
 func ResolveSystemTarget(target systemsearch.Target) (string, bool) {
 	path, ok := resolvedSystemTargets()[target]
 	return path, ok

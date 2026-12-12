@@ -20,16 +20,19 @@ func Scan(ctx context.Context, options settings.FileIndexOptions) []model.Entry 
 func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []string, includeRoots bool) (map[string]model.Entry, error) {
 	entries := make(map[string]model.Entry)
 	visited := map[string]bool{}
-	pending := append([]string(nil), roots...)
+	excludedNorm := normalizeRoots(options.ExcludedDirectories)
+	var pending []string
 	add := func(path, title string, directory bool) {
 		entries[strings.ToLower(path)] = FileEntry(path, title, directory)
 	}
 	if includeRoots {
 		topRoots := coalesceDirectories(options.Directories)
+		pending = make([]string, 0, len(roots))
 		for _, path := range roots {
-			if !safeSubtree(options.Directories, path) || insideAny(options.ExcludedDirectories, path) {
+			if !safeSubtree(options.Directories, path) || insideNormalizedAny(excludedNorm, path) {
 				continue
 			}
+			pending = append(pending, path)
 			info, err := os.Lstat(path)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -54,6 +57,8 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 				add(path, filepath.Base(path), info.IsDir())
 			}
 		}
+	} else {
+		pending = append([]string(nil), roots...)
 	}
 	for len(pending) > 0 && len(entries) < options.MaxEntries {
 		if err := ctx.Err(); err != nil {
@@ -62,7 +67,7 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 		directory := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		key := strings.ToLower(directory)
-		if visited[key] || insideAny(options.ExcludedDirectories, directory) || includeRoots && !safeSubtree(options.Directories, directory) {
+		if visited[key] || withinNormalizedRoots(excludedNorm, key) {
 			continue
 		}
 		visited[key] = true
@@ -90,31 +95,58 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 			if len(entries) >= options.MaxEntries {
 				break
 			}
-			full := filepath.Join(directory, item.Name())
-			if insideAny(options.ExcludedDirectories, full) {
+			name := item.Name()
+			full := filepath.Join(directory, name)
+			if len(excludedNorm) > 0 && insideNormalizedAny(excludedNorm, full) {
 				continue
 			}
-			info, err := item.Info()
-			if errors.Is(err, os.ErrNotExist) {
+			mode := item.Type()
+			if mode&(os.ModeSymlink|os.ModeIrregular) != 0 {
 				continue
 			}
-			if err != nil {
-				return nil, err
-			}
-			if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
-				continue
-			}
-			if info.IsDir() {
+			if item.IsDir() {
 				pending = append(pending, full)
 				if options.IncludeDirectories {
-					add(full, item.Name(), true)
+					add(full, name, true)
 				}
 			} else {
-				add(full, item.Name(), false)
+				add(full, name, false)
 			}
 		}
 	}
 	return entries, ctx.Err()
+}
+
+func normalizeRoots(roots []string) []string {
+	if len(roots) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		if clean := strings.ToLower(filepath.Clean(root)); clean != "" {
+			out = append(out, clean)
+		}
+	}
+	return out
+}
+
+func insideNormalizedAny(normRoots []string, path string) bool {
+	if len(normRoots) == 0 || path == "" {
+		return false
+	}
+	return withinNormalizedRoots(normRoots, strings.ToLower(filepath.Clean(path)))
+}
+
+func withinNormalizedRoots(normRoots []string, key string) bool {
+	for _, root := range normRoots {
+		if strings.HasPrefix(key, root) && (len(key) == len(root) || root[len(root)-1] == byte(filepath.Separator) || key[len(root)] == byte(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // A hinted directory may have become a junction. Check ancestors before
@@ -181,8 +213,12 @@ func withinRoots(roots []string, key string) bool {
 func indexChanges(previous, current map[string]model.Entry, scopes []string) ([]model.Entry, []string) {
 	var added []model.Entry
 	var removed []string
+	var normScopes []string
+	if scopes != nil {
+		normScopes = normalizeRoots(scopes)
+	}
 	for key, old := range previous {
-		if scopes != nil && !withinRoots(scopes, key) {
+		if scopes != nil && !withinNormalizedRoots(normScopes, key) {
 			continue
 		}
 		if entry, ok := current[key]; !ok || entry.Title != old.Title || entry.Kind != old.Kind {

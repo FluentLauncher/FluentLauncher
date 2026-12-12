@@ -68,7 +68,7 @@ func (a *App) publishUpdate(fn func()) {
 			return
 		}
 		fn()
-		if a.settingsWin != nil {
+		if a.settingsWin != nil && a.settingsWin.IsVisible() {
 			a.settingsWin.Invalidate()
 		}
 	})

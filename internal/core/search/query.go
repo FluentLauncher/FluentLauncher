@@ -71,7 +71,7 @@ type Provider interface {
 // Run queries supported providers concurrently and yields each batch as it
 // finishes. A provider failure becomes a Batch error and never stops others.
 func Run(ctx context.Context, providers []Provider, q Query, limit int) <-chan Batch {
-	out := make(chan Batch)
+	out := make(chan Batch, max(1, len(providers)))
 	var wg sync.WaitGroup
 	for _, provider := range providers {
 		if !provider.Supports(q) {
@@ -104,14 +104,37 @@ func Merge(batches []Batch, limit int) []model.Result {
 	if limit <= 0 {
 		return nil
 	}
-	all := make([]model.Result, 0, len(batches)*limit)
+	total := 0
 	for _, batch := range batches {
-		all = append(all, batch.Results...)
+		total += len(batch.Results)
 	}
-	sort.SliceStable(all, func(i, j int) bool { return better(all[i], all[j]) })
-	seen := map[string]bool{}
-	out := make([]model.Result, 0, min(limit, len(all)))
-	for _, result := range all {
+	if total == 0 {
+		return nil
+	}
+	type mergeItem struct {
+		result     model.Result
+		lowerTitle string
+	}
+	all := make([]mergeItem, 0, total)
+	for _, batch := range batches {
+		for _, r := range batch.Results {
+			all = append(all, mergeItem{result: r, lowerTitle: strings.ToLower(r.Entry.Title)})
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if a.result.Score != b.result.Score {
+			return a.result.Score > b.result.Score
+		}
+		if a.lowerTitle != b.lowerTitle {
+			return a.lowerTitle < b.lowerTitle
+		}
+		return a.result.Entry.ID < b.result.Entry.ID
+	})
+	seen := make(map[string]bool, min(total, limit*2))
+	out := make([]model.Result, 0, min(limit, total))
+	for _, item := range all {
+		result := item.result
 		key := strings.ToLower(result.Entry.ID)
 		if result.Entry.SourceID != settings.CustomSourceID &&
 			(result.Entry.Kind == model.File || result.Entry.Kind == model.Directory) {

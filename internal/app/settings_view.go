@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -154,8 +153,8 @@ func (a *App) settingsView(c *ui.Context) {
 	})
 	a.updateNotesDialog(c)
 	a.marketToast(c)
-	if a.settingsWin != nil && a.draftChanged() {
-		a.scheduleSettingsSave()
+	if a.settingsWin != nil {
+		a.maybeScheduleSettingsSave()
 	}
 }
 
@@ -902,14 +901,11 @@ func (a *App) exportConfig() {
 }
 
 func (a *App) importConfig() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportConfig(), Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
-	if err != nil || len(paths) == 0 {
-		return
-	}
-	// The file and database work stays off the UI thread; everything that
-	// touches app state applies inside the window's update, like every other
-	// change from here.
 	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportConfig(), Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
+		if err != nil || len(paths) == 0 {
+			return
+		}
 		pkg, err := a.config.Import(paths[0])
 		if err != nil {
 			a.settingsWin.Update(func() { a.settingsError = err.Error() })
@@ -954,12 +950,12 @@ func (a *App) exportTheme() {
 }
 
 func (a *App) importTheme() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportTheme(),
-		Filters: []mygo.FileFilter{{Name: locales.SettingsDialogThemePackageFilter(), Extensions: []string{"zip"}}}})
-	if err != nil || len(paths) == 0 {
-		return
-	}
 	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportTheme(),
+			Filters: []mygo.FileFilter{{Name: locales.SettingsDialogThemePackageFilter(), Extensions: []string{"zip"}}}})
+		if err != nil || len(paths) == 0 {
+			return
+		}
 		theme, err := a.themes.Import(paths[0])
 		if err != nil {
 			a.settingsWin.Update(func() { a.settingsError = err.Error() })
@@ -1007,10 +1003,7 @@ func (a *App) finishResetLearning() {
 }
 
 func cloneSettings(value settings.LauncherSettings) settings.LauncherSettings {
-	data, _ := json.Marshal(value)
-	var out settings.LauncherSettings
-	_ = json.Unmarshal(data, &out)
-	return out
+	return value.Clone()
 }
 
 func splitComma(text string) []string {

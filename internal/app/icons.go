@@ -3,13 +3,17 @@ package app
 import (
 	"container/list"
 	"context"
+	"image"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/winapi/fileicon"
 )
 
 const (
@@ -134,26 +138,80 @@ func (l *iconLoader) close() {
 	l.mu.Unlock()
 }
 
-func (a *App) resultIcon(entry model.Entry) *ui.Bitmap {
+const (
+	iconKeyPrefixType = "type:"
+	iconKeyDir        = "type:<dir>"
+	iconBatchWindow   = 16 * time.Millisecond
+)
+
+func hasPerFileIconExt(ext string) bool {
+	switch ext {
+	case ".exe", ".lnk", ".ico", ".cur", ".ani", ".url", ".msc", ".cpl", ".appref-ms", ".scr", ".msi":
+		return true
+	default:
+		return false
+	}
+}
+
+func iconCachePath(entry model.Entry) string {
 	path := entry.IconPath
 	if path == "" {
 		path = entry.LaunchTarget
 	}
-	if path == "" || entry.Kind == model.Calculation || entry.Kind == model.URL || a.panel == nil {
+	if path == "" {
+		return ""
+	}
+	if entry.IconPath == "" {
+		switch entry.Kind {
+		case model.Directory:
+			return iconKeyDir
+		case model.File:
+			ext := strings.ToLower(filepath.Ext(path))
+			if ext != "" && !hasPerFileIconExt(ext) {
+				return iconKeyPrefixType + ext
+			}
+		}
+	}
+	return path
+}
+
+func (a *App) resultIcon(entry model.Entry) *ui.Bitmap {
+	if entry.Kind == model.Calculation || entry.Kind == model.URL || a.panel == nil {
+		return nil
+	}
+	path := iconCachePath(entry)
+	if path == "" {
 		return nil
 	}
 	if a.icons == nil {
 		win := a.panel
+		var invalidateScheduled atomic.Bool
 		a.icons = newIconLoader(func(key iconKey) *ui.Bitmap {
-			data, err := mygo.Shell.FileIcon(key.path, key.pixels)
-			if err != nil {
+			var img *image.NRGBA
+			var err error
+			switch {
+			case key.path == iconKeyDir:
+				img, err = fileicon.FolderIcon(key.pixels)
+			case strings.HasPrefix(key.path, iconKeyPrefixType):
+				img, err = fileicon.TypeIcon(strings.TrimPrefix(key.path, iconKeyPrefixType), key.pixels)
+			default:
+				img, err = fileicon.FileIcon(key.path, key.pixels)
+			}
+			if err != nil || img == nil {
 				return nil
 			}
-			bitmap, _ := ui.DecodeBitmap(data)
-			return bitmap
+			return ui.NewBitmap(img)
 		}, func() {
-			if !win.IsDestroyed() {
-				win.Invalidate()
+			if win.IsDestroyed() {
+				return
+			}
+			if invalidateScheduled.CompareAndSwap(false, true) {
+				time.AfterFunc(iconBatchWindow, func() {
+					invalidateScheduled.Store(false)
+					if !win.IsDestroyed() {
+						win.Invalidate()
+					}
+				})
 			}
 		})
 	}

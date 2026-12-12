@@ -96,13 +96,22 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 		result = map[string]any{"values": values}
 	case "settings.set":
 		var request struct {
-			Key   string          `json:"key"`
-			Value json.RawMessage `json:"value"`
+			Key    string                     `json:"key"`
+			Value  json.RawMessage            `json:"value"`
+			Values map[string]json.RawMessage `json:"values"`
 		}
-		if json.Unmarshal(params, &request) != nil || request.Key == "" {
+		if json.Unmarshal(params, &request) != nil || (request.Key == "" && len(request.Values) == 0) {
 			return nil, invalidServiceParams()
 		}
-		err = h.store.SetIf(h.registration.Manifest, request.Key, request.Value, func() bool { return ctx.Err() == nil })
+		if request.Key != "" {
+			err = h.store.SetIf(h.registration.Manifest, request.Key, request.Value, func() bool { return ctx.Err() == nil })
+		} else {
+			for k, v := range request.Values {
+				if err = h.store.SetIf(h.registration.Manifest, k, v, func() bool { return ctx.Err() == nil }); err != nil {
+					break
+				}
+			}
+		}
 		if err == nil {
 			err = ctx.Err()
 		}

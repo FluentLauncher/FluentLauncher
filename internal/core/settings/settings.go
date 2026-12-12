@@ -400,6 +400,43 @@ func Default() LauncherSettings {
 	}
 }
 
+// Clone returns a deep copy of LauncherSettings without JSON round-trip overhead.
+func (s LauncherSettings) Clone() LauncherSettings {
+	out := s
+	if s.Shortcuts != nil {
+		out.Shortcuts = make(map[string]shortcuts.Binding, len(s.Shortcuts))
+		for k, v := range s.Shortcuts {
+			out.Shortcuts[k] = shortcuts.Binding{
+				Keys:    slices.Clone(v.Keys),
+				Enabled: v.Enabled,
+			}
+		}
+	}
+	out.Applications.PortableDirectories = slices.Clone(s.Applications.PortableDirectories)
+	out.Files.Directories = slices.Clone(s.Files.Directories)
+	out.Files.ExcludedDirectories = slices.Clone(s.Files.ExcludedDirectories)
+	out.Files.EverythingExcludes = slices.Clone(s.Files.EverythingExcludes)
+	out.Plugins.EnabledIDs = slices.Clone(s.Plugins.EnabledIDs)
+	out.Plugins.GlobalQueryIDs = slices.Clone(s.Plugins.GlobalQueryIDs)
+	out.CustomItems = slices.Clone(s.CustomItems)
+	out.WebSites = slices.Clone(s.WebSites)
+	if s.Workspaces != nil {
+		out.Workspaces = make([]Workspace, len(s.Workspaces))
+		for i, w := range s.Workspaces {
+			w.ItemIDs = slices.Clone(w.ItemIDs)
+			out.Workspaces[i] = w
+		}
+	}
+	if s.Tools != nil {
+		out.Tools = make([]ToolOptions, len(s.Tools))
+		for i, t := range s.Tools {
+			t.Keywords = slices.Clone(t.Keywords)
+			out.Tools[i] = t
+		}
+	}
+	return out
+}
+
 func (s *LauncherSettings) UnmarshalJSON(data []byte) error {
 	type alias LauncherSettings
 	v := alias(Default())

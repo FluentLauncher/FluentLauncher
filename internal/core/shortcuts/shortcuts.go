@@ -33,7 +33,13 @@ type Command struct {
 	Available bool
 }
 
-func Builtins() []Command {
+var (
+	builtinCommands []Command
+	allKeyNames     []string
+	keyNameLookup   map[string]string
+)
+
+func init() {
 	commands := []Command{
 		{ID: Toggle, Scope: Global, Defaults: []string{"Alt+Space"}},
 		{ID: "search.previous", Scope: Search, Defaults: []string{"Up"}},
@@ -58,7 +64,29 @@ func Builtins() []Command {
 	for i := range commands {
 		commands[i].Available = true
 	}
-	return commands
+	builtinCommands = commands
+
+	names := []string{"Enter", "Escape", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down", "Menu", "Minus", "Equal", "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Backquote"}
+	for i := 1; i <= 12; i++ {
+		names = append(names, "F"+strconv.Itoa(i))
+	}
+	for ch := '0'; ch <= '9'; ch++ {
+		names = append(names, string(ch))
+	}
+	for ch := 'A'; ch <= 'Z'; ch++ {
+		names = append(names, string(ch))
+	}
+	allKeyNames = names
+	keyNameLookup = make(map[string]string, len(names)+2)
+	for _, n := range names {
+		keyNameLookup[strings.ToLower(n)] = n
+	}
+	keyNameLookup["esc"] = "Escape"
+	keyNameLookup["contextmenu"] = "Menu"
+}
+
+func Builtins() []Command {
+	return append([]Command(nil), builtinCommands...)
 }
 
 func Effective(command Command, overrides map[string]Binding) Binding {
@@ -75,17 +103,7 @@ type Chord struct {
 
 // KeyNames is the shared vocabulary of the recorder, parser and UI adapter.
 func KeyNames() []string {
-	names := []string{"Enter", "Escape", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down", "Menu", "Minus", "Equal", "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Backquote"}
-	for i := 1; i <= 12; i++ {
-		names = append(names, "F"+strconv.Itoa(i))
-	}
-	for ch := '0'; ch <= '9'; ch++ {
-		names = append(names, string(ch))
-	}
-	for ch := 'A'; ch <= 'Z'; ch++ {
-		names = append(names, string(ch))
-	}
-	return names
+	return append([]string(nil), allKeyNames...)
 }
 
 func Parse(value string) (Chord, error) {
@@ -93,7 +111,8 @@ func Parse(value string) (Chord, error) {
 	parts := strings.Split(value, "+")
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		switch strings.ToLower(part) {
+		lower := strings.ToLower(part)
+		switch lower {
 		case "ctrl", "control":
 			if chord.Ctrl {
 				return chord, fmt.Errorf("duplicate modifier: %s", part)
@@ -118,17 +137,8 @@ func Parse(value string) (Chord, error) {
 			if chord.Key != "" {
 				return chord, fmt.Errorf("one key required: %s", value)
 			}
-			if strings.EqualFold(part, "esc") {
-				part = "Escape"
-			}
-			if strings.EqualFold(part, "contextmenu") {
-				part = "Menu"
-			}
-			for _, name := range KeyNames() {
-				if strings.EqualFold(part, name) {
-					chord.Key = name
-					break
-				}
+			if canonical, ok := keyNameLookup[lower]; ok {
+				chord.Key = canonical
 			}
 			if chord.Key == "" {
 				return chord, fmt.Errorf("unsupported key: %s", part)

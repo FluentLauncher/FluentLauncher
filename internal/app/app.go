@@ -122,6 +122,9 @@ type App struct {
 	shortcutEdit      shortcutEditor
 	shortcutFilter    string
 	pluginCommandBusy map[string]bool
+	shortcutsCache    shortcutCache
+	pluginCmdEpoch    atomic.Uint64
+	winProvider       *windowProvider
 
 	hotkeyActive string
 	hotkeyNotice string
@@ -144,8 +147,10 @@ type App struct {
 	sizeDragPanelX    float32
 	sizeDragPanelY    float32
 	trayClickAt       time.Time
-	anchorTimer       *time.Timer
-	settingsSaveTimer *time.Timer
+	anchorTimer         *time.Timer
+	settingsSaveTimer   *time.Timer
+	settingsSavePending bool
+	settingsScheduled   settings.LauncherSettings
 
 	actionsOpen      bool
 	actions          []search.CommandItem
@@ -323,6 +328,7 @@ func (a *App) ready() {
 		}
 	}
 	a.rebuildCustom()
+	a.winProvider = &windowProvider{}
 	a.providers = []search.Provider{
 		indexedProvider{id: "applications", engine: a.appEngine, scope: search.ScopeApplications, bonus: 500},
 		indexedProvider{id: "files", engine: a.fileEngine, scope: search.ScopeFiles},
@@ -332,10 +338,12 @@ func (a *App) ready() {
 		search.SiteSearchProvider{Settings: a.currentSettings},
 		search.LauncherCommands{},
 		search.SystemProvider{Resolve: apps.ResolveSystemTarget},
-		windowProvider{},
+		a.winProvider,
 		a.everything,
 		a.plugins,
 	}
+	// Warm Windows system target resolution off the first-keystroke path.
+	go apps.WarmSystemTargets()
 
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
 		Panel:         true,
@@ -361,7 +369,10 @@ func (a *App) ready() {
 	a.panel.OnMove(a.scheduleAnchorCapture)
 	a.createVolumeOverlay()
 	a.setUpTray()
-	a.plugins.OnCommandsChanged(func() { a.publishUpdate(func() { a.registerHotkey() }) })
+	a.plugins.OnCommandsChanged(func() {
+		a.invalidateShortcutCache()
+		a.publishUpdate(func() { a.registerHotkey() })
+	})
 	a.applyTheme()
 	mygo.Theme.OnUpdated(func() { a.syncPluginTheme(a.displayTheme()) })
 	a.registerHotkey()
@@ -607,6 +618,9 @@ func (a *App) hidePanel() {
 	if a.queryCancel != nil {
 		a.queryCancel()
 		a.queryGeneration.Add(1)
+	}
+	if a.winProvider != nil {
+		a.winProvider.invalidate()
 	}
 	if a.panel != nil {
 		a.panel.Hide()
@@ -857,8 +871,10 @@ func (a *App) applySettings(value settings.LauncherSettings) error {
 	}
 	previous := a.settings
 	a.settings = value
+	a.invalidateShortcutCache()
 	a.publishSettings()
 	a.settingsDraft = cloneSettings(value)
+	a.settingsSavePending = false
 	a.lastPreview = value.Theme
 	if value.Language != previous.Language {
 		a.applyLanguage()
@@ -912,6 +928,26 @@ func (a *App) draftChanged() bool {
 	return !reflect.DeepEqual(a.settingsDraft, a.settings)
 }
 
+// maybeScheduleSettingsSave schedules auto-save only when the draft actually
+// changed relative to the last scheduled snapshot, preventing hover/animation
+// repaints from starving the 600ms debounce timer.
+func (a *App) maybeScheduleSettingsSave() {
+	if !a.draftChanged() {
+		a.settingsSavePending = false
+		if a.settingsSaveTimer != nil {
+			a.settingsSaveTimer.Stop()
+			a.settingsSaveTimer = nil
+		}
+		return
+	}
+	if a.settingsSavePending && reflect.DeepEqual(a.settingsDraft, a.settingsScheduled) {
+		return
+	}
+	a.settingsScheduled = cloneSettings(a.settingsDraft)
+	a.settingsSavePending = true
+	a.scheduleSettingsSave()
+}
+
 // scheduleSettingsSave applies and saves the settings a moment after the last
 // change: the settings window has no save button, so every control takes
 // effect as it is set.
@@ -921,7 +957,10 @@ func (a *App) scheduleSettingsSave() {
 	}
 	a.settingsSaveTimer = time.AfterFunc(600*time.Millisecond, func() {
 		if a.settingsWin != nil {
-			a.settingsWin.Update(func() { a.flushSettingsDraft() })
+			a.settingsWin.Update(func() {
+				a.settingsSavePending = false
+				a.flushSettingsDraft()
+			})
 		}
 	})
 }
@@ -1457,19 +1496,44 @@ func (p indexedProvider) Search(ctx context.Context, q search.Query, limit int) 
 	return results, nil
 }
 
-type windowProvider struct{}
+const windowSnapshotTTL = 2 * time.Second
 
-func (windowProvider) ID() string { return "windows" }
+type windowProvider struct {
+	mu      sync.Mutex
+	engine  *search.Engine
+	builtAt time.Time
+}
 
-func (windowProvider) Supports(q search.Query) bool { return q.Scope == search.ScopeWindows }
+func (p *windowProvider) ID() string { return "windows" }
 
-func (windowProvider) Search(ctx context.Context, q search.Query, limit int) ([]model.Result, error) {
-	entries, err := windowlist.List(ctx)
-	if err != nil {
-		return nil, err
+func (p *windowProvider) Supports(q search.Query) bool { return q.Scope == search.ScopeWindows }
+
+func (p *windowProvider) invalidate() {
+	p.mu.Lock()
+	p.engine = nil
+	p.builtAt = time.Time{}
+	p.mu.Unlock()
+}
+
+func (p *windowProvider) Search(ctx context.Context, q search.Query, limit int) ([]model.Result, error) {
+	p.mu.Lock()
+	engine := p.engine
+	fresh := engine != nil && time.Since(p.builtAt) < windowSnapshotTTL
+	p.mu.Unlock()
+
+	if !fresh {
+		entries, err := windowlist.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		built := search.NewEngine()
+		built.ReplaceEntries(entries, nil)
+		p.mu.Lock()
+		p.engine = built
+		p.builtAt = time.Now()
+		p.mu.Unlock()
+		engine = built
 	}
-	engine := search.NewEngine()
-	engine.ReplaceEntries(entries, nil)
 	results := engine.Search(ctx, q.Text, limit)
 	for i := range results {
 		results[i].Score++

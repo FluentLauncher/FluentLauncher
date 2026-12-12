@@ -81,3 +81,24 @@ func TestBackgroundPreservesJPEGOrientation(t *testing.T) {
 		t.Fatalf("EXIF orientation lost: %dx%d", w, h)
 	}
 }
+
+func TestBackgroundDownscalesLargeJPEGWithEXIF(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 400, 200)), nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := []byte("Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00")
+	data := append([]byte{0xff, 0xd8, 0xff, 0xe1, 0, byte(len(exif) + 2)}, exif...)
+	data = append(data, encoded.Bytes()[2:]...)
+	path := filepath.Join(t.TempDir(), "large.jpg")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := readBackground(context.Background(), backgroundRequest{path, 100}, backgroundCache{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := loaded.bitmap.Size(); w != 50 || h != 100 {
+		t.Fatalf("expected oriented downscaled 50x100, got %dx%d", w, h)
+	}
+}

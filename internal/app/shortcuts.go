@@ -105,45 +105,129 @@ func commandDefinitions(commands []shortcutCommand) []shortcuts.Command {
 	return definitions
 }
 
-func (a *App) commandBinding(id string) shortcuts.Binding {
-	// Built-ins do not need a plugin status snapshot on the input path.
-	for _, command := range shortcuts.Builtins() {
-		if command.ID == id {
-			return shortcuts.Effective(command, a.settings.Shortcuts)
+type uiChord struct {
+	mods ui.Modifiers
+	key  ui.Key
+}
+
+type compiledShortcut struct {
+	binding     shortcuts.Binding
+	chords      []uiChord
+	primaryHint string
+	fullHint    string
+}
+
+type shortcutCache struct {
+	valid        bool
+	fingerprint  uint64
+	pluginEpoch  uint64
+	byID         map[string]compiledShortcut
+	pluginSearch []shortcutCommand
+}
+
+func shortcutSettingsFingerprint(value settings.LauncherSettings) uint64 {
+	// Order-independent XOR/add fingerprint over the small shortcut override map
+	// plus enabled plugin IDs so direct test edits invalidate the cache without allocations.
+	const offset64 = 14695981039346656037
+	const prime64 = 1099511628211
+	hashStr := func(h uint64, s string) uint64 {
+		for i := 0; i < len(s); i++ {
+			h ^= uint64(s[i])
+			h *= prime64
 		}
+		return h
+	}
+	var acc uint64
+	for id, b := range value.Shortcuts {
+		h := hashStr(offset64, id)
+		if b.Enabled {
+			h ^= 1
+		}
+		h *= prime64
+		for _, k := range b.Keys {
+			h = hashStr(h, k)
+			h ^= 0xff
+			h *= prime64
+		}
+		acc += h
+	}
+	var enabledAcc uint64
+	for _, id := range value.Plugins.EnabledIDs {
+		enabledAcc += hashStr(offset64, id)
+	}
+	return acc ^ (enabledAcc * prime64) ^ uint64(len(value.Shortcuts)<<32) ^ uint64(len(value.Plugins.EnabledIDs)<<16)
+}
+
+func (a *App) invalidateShortcutCache() {
+	a.pluginCmdEpoch.Add(1)
+	a.shortcutsCache.valid = false
+}
+
+func (a *App) ensureShortcutCache() *shortcutCache {
+	fp := shortcutSettingsFingerprint(a.settings)
+	epoch := a.pluginCmdEpoch.Load()
+	if a.shortcutsCache.valid && a.shortcutsCache.fingerprint == fp && a.shortcutsCache.pluginEpoch == epoch {
+		return &a.shortcutsCache
 	}
 	commands := a.shortcutCommands(a.settings)
-	for _, command := range commands {
-		if command.ID == id {
-			binding := shortcuts.Effective(command.Command, a.settings.Shortcuts)
-			if !command.Available {
-				binding.Enabled = false
-			}
-			for _, conflict := range shortcuts.Conflicts(commandDefinitions(commands), a.settings.Shortcuts) {
-				if conflict.Second == id {
-					binding.Enabled = false
+	conflicted := map[string]bool{}
+	for _, conflict := range shortcuts.Conflicts(commandDefinitions(commands), a.settings.Shortcuts) {
+		conflicted[conflict.Second] = true
+	}
+	byID := make(map[string]compiledShortcut, len(commands))
+	var pluginSearch []shortcutCommand
+	for _, cmd := range commands {
+		binding := shortcuts.Effective(cmd.Command, a.settings.Shortcuts)
+		if !cmd.Available || (cmd.PluginID != "" && conflicted[cmd.ID]) {
+			binding.Enabled = false
+		}
+		var chords []uiChord
+		if binding.Enabled {
+			chords = make([]uiChord, 0, len(binding.Keys))
+			for _, value := range binding.Keys {
+				chord, err := shortcuts.Parse(value)
+				if err != nil {
+					continue
 				}
+				m, k := shortcutUI(chord)
+				chords = append(chords, uiChord{mods: m, key: k})
 			}
-			return binding
+		}
+		var primaryHint, fullHint string
+		if binding.Enabled && len(binding.Keys) > 0 {
+			primaryHint = binding.Keys[0]
+			fullHint = strings.Join(binding.Keys, " / ")
+		}
+		byID[cmd.ID] = compiledShortcut{
+			binding:     binding,
+			chords:      chords,
+			primaryHint: primaryHint,
+			fullHint:    fullHint,
+		}
+		if cmd.PluginID != "" && cmd.Scope == shortcuts.Search && cmd.Available && binding.Enabled {
+			pluginSearch = append(pluginSearch, cmd)
 		}
 	}
-	return shortcuts.Binding{}
+	a.shortcutsCache = shortcutCache{
+		valid:        true,
+		fingerprint:  fp,
+		pluginEpoch:  epoch,
+		byID:         byID,
+		pluginSearch: pluginSearch,
+	}
+	return &a.shortcutsCache
+}
+
+func (a *App) commandBinding(id string) shortcuts.Binding {
+	return a.ensureShortcutCache().byID[id].binding
 }
 
 func (a *App) primaryShortcutHint(id string) string {
-	binding := a.commandBinding(id)
-	if !binding.Enabled || len(binding.Keys) == 0 {
-		return ""
-	}
-	return binding.Keys[0]
+	return a.ensureShortcutCache().byID[id].primaryHint
 }
 
 func (a *App) shortcutHint(id string) string {
-	binding := a.commandBinding(id)
-	if !binding.Enabled || len(binding.Keys) == 0 {
-		return ""
-	}
-	return strings.Join(binding.Keys, " / ")
+	return a.ensureShortcutCache().byID[id].fullHint
 }
 
 var shortcutSpecialKeys = map[string]ui.Key{
@@ -198,17 +282,12 @@ func (a *App) matchesShortcut(id string, mods ui.Modifiers, key ui.Key) bool {
 	if a.shortcutEdit.ID != "" {
 		return false
 	}
-	binding := a.commandBinding(id)
-	if !binding.Enabled {
+	compiled := a.ensureShortcutCache().byID[id]
+	if !compiled.binding.Enabled {
 		return false
 	}
-	for _, value := range binding.Keys {
-		chord, err := shortcuts.Parse(value)
-		if err != nil {
-			continue
-		}
-		m, k := shortcutUI(chord)
-		if m == mods && k == key {
+	for _, ch := range compiled.chords {
+		if ch.mods == mods && ch.key == key {
 			return true
 		}
 	}
@@ -219,17 +298,12 @@ func (a *App) shortcut(c *ui.Context, id string) bool {
 	if a.shortcutEdit.ID != "" {
 		return false
 	}
-	binding := a.commandBinding(id)
-	if !binding.Enabled {
+	compiled := a.ensureShortcutCache().byID[id]
+	if !compiled.binding.Enabled {
 		return false
 	}
-	for _, value := range binding.Keys {
-		chord, err := shortcuts.Parse(value)
-		if err != nil {
-			continue
-		}
-		mods, key := shortcutUI(chord)
-		if c.Shortcut(mods, key) {
+	for _, ch := range compiled.chords {
+		if c.Shortcut(ch.mods, ch.key) {
 			return true
 		}
 	}
@@ -237,17 +311,15 @@ func (a *App) shortcut(c *ui.Context, id string) bool {
 }
 
 func (a *App) elementShortcut(c *ui.Context, element ui.Element, id string) bool {
-	binding := a.commandBinding(id)
-	if !binding.Enabled || a.shortcutEdit.ID != "" {
+	if a.shortcutEdit.ID != "" {
 		return false
 	}
-	for _, value := range binding.Keys {
-		chord, err := shortcuts.Parse(value)
-		if err != nil {
-			continue
-		}
-		mods, key := shortcutUI(chord)
-		if element.Shortcut(mods, key) {
+	compiled := a.ensureShortcutCache().byID[id]
+	if !compiled.binding.Enabled {
+		return false
+	}
+	for _, ch := range compiled.chords {
+		if element.Shortcut(ch.mods, ch.key) {
 			return true
 		}
 	}
@@ -262,8 +334,8 @@ func (a *App) searchTextKey(k ui.TextKey) bool {
 			return true
 		}
 	}
-	for _, command := range a.shortcutCommands(a.settings) {
-		if command.PluginID != "" && command.Scope == shortcuts.Search && command.Available && a.matchesShortcut(command.ID, k.Mods, k.Key) {
+	for _, command := range a.ensureShortcutCache().pluginSearch {
+		if a.matchesShortcut(command.ID, k.Mods, k.Key) {
 			a.runPluginCommand(command)
 			return true
 		}

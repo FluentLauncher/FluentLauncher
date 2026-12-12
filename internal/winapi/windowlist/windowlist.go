@@ -53,9 +53,11 @@ const (
 // own: the runtime's callback table is capped (2000 slots, never recycled)
 // and a NewCallback per keystroke would exhaust it.
 type enumState struct {
-	ctx     context.Context
-	self    uint32
-	entries []model.Entry
+	ctx      context.Context
+	self     uint32
+	entries  []model.Entry
+	pidPaths map[uint32]string
+	pathBuf  [1024]uint16
 }
 
 var enumCallback = syscall.NewCallback(func(hwnd uintptr, lparam unsafe.Pointer) uintptr {
@@ -67,7 +69,11 @@ var enumCallback = syscall.NewCallback(func(hwnd uintptr, lparam unsafe.Pointer)
 	if !ok {
 		return 1
 	}
-	exe := processPath(pid)
+	exe, cached := state.pidPaths[pid]
+	if !cached {
+		exe = processPath(pid, state.pathBuf[:])
+		state.pidPaths[pid] = exe
+	}
 	subtitle := locales.WinWindowSubtitle()
 	var aliases []string
 	if exe != "" {
@@ -95,9 +101,10 @@ var enumCallback = syscall.NewCallback(func(hwnd uintptr, lparam unsafe.Pointer)
 // processes. It enumerates once per call; callers do not poll.
 func List(ctx context.Context) ([]model.Entry, error) {
 	state := &enumState{
-		ctx:     ctx,
-		self:    windows.GetCurrentProcessId(),
-		entries: make([]model.Entry, 0, 32),
+		ctx:      ctx,
+		self:     windows.GetCurrentProcessId(),
+		entries:  make([]model.Entry, 0, 32),
+		pidPaths: make(map[uint32]string, 16),
 	}
 	r, _, err := procEnumWindows.Call(enumCallback, uintptr(unsafe.Pointer(state)))
 	if r == 0 && err != nil && err != syscall.Errno(0) {
@@ -117,13 +124,18 @@ func switchable(hwnd uintptr, self uint32) (string, uint32, bool) {
 	if style&wsExToolWin != 0 {
 		return "", 0, false
 	}
+	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	if length == 0 {
+		return "", 0, false
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 || pid == self {
+		return "", 0, false
+	}
 	var cloaked int32
 	if r, _, _ := procDwmGetWindowAttribute.Call(hwnd, dwmwaCloaked,
 		uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked)); r == 0 && cloaked != 0 {
-		return "", 0, false
-	}
-	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
-	if length == 0 {
 		return "", 0, false
 	}
 	n := int(length)
@@ -135,21 +147,15 @@ func switchable(hwnd uintptr, self uint32) (string, uint32, bool) {
 	if title == "" {
 		return "", 0, false
 	}
-	var pid uint32
-	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-	if pid == 0 || pid == self {
-		return "", 0, false
-	}
 	return title, pid, true
 }
 
-func processPath(pid uint32) string {
+func processPath(pid uint32, buffer []uint16) string {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return ""
 	}
 	defer windows.CloseHandle(handle)
-	buffer := make([]uint16, 1024)
 	size := uint32(len(buffer))
 	if err := windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size); err != nil {
 		return ""

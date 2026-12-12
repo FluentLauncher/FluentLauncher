@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo"
@@ -66,7 +67,21 @@ type pluginViewSession struct {
 	lastSyncedSearch  string
 	lastSyncedInput   string
 	lastSyncedInline  string
+	searchInFlight    bool
+	pendingSearch     *string
+	inputInFlight     bool
+	pendingInput      *string
+	inputDebounce     *time.Timer
 	needsInitialFocus bool
+}
+
+func (s *pluginViewSession) stopTimers() {
+	if s.inputDebounce != nil {
+		s.inputDebounce.Stop()
+		s.inputDebounce = nil
+	}
+	s.pendingInput = nil
+	s.pendingSearch = nil
 }
 
 func (s *pluginViewSession) listIndexByID(id string) int {
@@ -120,12 +135,12 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 		clear(s.lastSyncedCtrlTexts)
 	}
 	// Sync search/input values when switching views/tabs or when the plugin
-	// explicitly pushed a new value that differs from our last synced snapshot.
-	if viewChanged || vm.SearchValue != s.lastSyncedSearch {
+	// explicitly pushed a new value while no local edit is in flight or pending.
+	if viewChanged || (!s.searchInFlight && s.pendingSearch == nil && vm.SearchValue != s.lastSyncedSearch) {
 		s.searchText = vm.SearchValue
 		s.lastSyncedSearch = vm.SearchValue
 	}
-	if viewChanged || vm.InputValue != s.lastSyncedInput {
+	if viewChanged || (!s.inputInFlight && s.pendingInput == nil && s.inputDebounce == nil && vm.InputValue != s.lastSyncedInput) {
 		s.inputText = vm.InputValue
 		s.lastSyncedInput = vm.InputValue
 	}
@@ -314,6 +329,7 @@ func (a *App) attachDetachedWindow(sess *pluginViewSession) {
 	sess.win = win
 	a.pluginWins[sess.id] = sess
 	win.OnClose(func(*mygo.CloseEvent) {
+		sess.stopTimers()
 		if a.pluginWins != nil && a.pluginWins[sess.id] == sess {
 			delete(a.pluginWins, sess.id)
 		}
@@ -350,6 +366,7 @@ func (a *App) closePluginViewSession(sess *pluginViewSession, refocusSearch bool
 	if sess == nil {
 		return
 	}
+	sess.stopTimers()
 	if sess.detached {
 		if sess.win != nil {
 			sess.win.Close()
@@ -408,12 +425,14 @@ func (a *App) closeAllPluginViews() {
 	a.closeEmbeddedSettingsView()
 	if a.panelView != nil {
 		sess := a.panelView
+		sess.stopTimers()
 		a.panelView = nil
 		if a.plugins != nil {
 			go a.plugins.CloseView(context.Background(), sess.pluginID, sess.id)
 		}
 	}
 	for id, sess := range a.pluginWins {
+		sess.stopTimers()
 		delete(a.pluginWins, id)
 		if sess.win != nil {
 			win := sess.win
@@ -516,14 +535,171 @@ func (a *App) dispatchCoalescedControlChange(sess *pluginViewSession, targetID, 
 	}()
 }
 
+const pluginViewInputDebounce = 100 * time.Millisecond
+
+// dispatchCoalescedSearch keeps at most one ViewEventSearch RPC in flight per
+// session, collapsing intermediate keystrokes into the latest query.
+func (a *App) dispatchCoalescedSearch(sess *pluginViewSession, value string) {
+	if sess == nil || a.plugins == nil {
+		return
+	}
+	if sess.searchInFlight {
+		cp := value
+		sess.pendingSearch = &cp
+		return
+	}
+	sess.searchInFlight = true
+	pluginID := sess.pluginID
+	sessionID := sess.id
+	viewID := sess.view.ViewID
+	go func() {
+		res, err := a.plugins.SendViewEvent(context.Background(), pluginID, protocol.ViewEvent{
+			SessionID: sessionID,
+			ViewID:    viewID,
+			Type:      protocol.ViewEventSearch,
+			TargetID:  "search",
+			Value:     value,
+		})
+		a.publishUpdate(func() {
+			current := a.findPluginViewSession(sessionID)
+			if current == nil {
+				return
+			}
+			current.searchInFlight = false
+			if err != nil {
+				current.pendingSearch = nil
+				current.busy = false
+				current.errText = err.Error()
+				a.invalidateViewSession(current)
+				return
+			}
+			if current.pendingSearch != nil {
+				nextVal := *current.pendingSearch
+				current.pendingSearch = nil
+				a.dispatchCoalescedSearch(current, nextVal)
+				return
+			}
+			current.busy = false
+			if res.Close {
+				a.closePluginViewSession(current, true)
+				return
+			}
+			if res.View != nil {
+				current.syncFromModel(*res.View)
+				if current.detached && current.win != nil && res.View.Title != "" {
+					current.win.SetTitle(current.pluginName + " · " + res.View.Title)
+				}
+			}
+			a.invalidateViewSession(current)
+		})
+	}()
+}
+
+// dispatchCoalescedInput debounces multi-line ViewEventInput edits on the host
+// side and keeps at most one RPC in flight so rapid typing never stalls or snaps back.
+func (a *App) dispatchCoalescedInput(sess *pluginViewSession, value string) {
+	if sess == nil || a.plugins == nil {
+		return
+	}
+	cp := value
+	sess.pendingInput = &cp
+	if sess.inputDebounce != nil {
+		sess.inputDebounce.Reset(pluginViewInputDebounce)
+		return
+	}
+	sessionID := sess.id
+	sess.inputDebounce = time.AfterFunc(pluginViewInputDebounce, func() {
+		a.publishUpdate(func() {
+			current := a.findPluginViewSession(sessionID)
+			if current == nil {
+				return
+			}
+			current.inputDebounce = nil
+			a.flushPendingInput(current)
+		})
+	})
+}
+
+func (a *App) flushPendingInput(sess *pluginViewSession) {
+	if sess == nil || a.plugins == nil || sess.inputInFlight || sess.pendingInput == nil {
+		return
+	}
+	value := *sess.pendingInput
+	sess.pendingInput = nil
+	sess.inputInFlight = true
+	pluginID := sess.pluginID
+	sessionID := sess.id
+	viewID := sess.view.ViewID
+	go func() {
+		res, err := a.plugins.SendViewEvent(context.Background(), pluginID, protocol.ViewEvent{
+			SessionID: sessionID,
+			ViewID:    viewID,
+			Type:      protocol.ViewEventInput,
+			TargetID:  "input",
+			Value:     value,
+		})
+		a.publishUpdate(func() {
+			current := a.findPluginViewSession(sessionID)
+			if current == nil {
+				return
+			}
+			current.inputInFlight = false
+			if err != nil {
+				current.pendingInput = nil
+				current.busy = false
+				current.errText = err.Error()
+				a.invalidateViewSession(current)
+				return
+			}
+			if current.pendingInput != nil && current.inputDebounce == nil {
+				a.flushPendingInput(current)
+				return
+			}
+			current.busy = false
+			if res.Close {
+				a.closePluginViewSession(current, true)
+				return
+			}
+			if res.View != nil {
+				current.syncFromModel(*res.View)
+				if current.detached && current.win != nil && res.View.Title != "" {
+					current.win.SetTitle(current.pluginName + " · " + res.View.Title)
+				}
+			}
+			a.invalidateViewSession(current)
+		})
+	}()
+}
+
 func (a *App) dispatchPluginViewEvent(sess *pluginViewSession, evType, targetID, value string) {
 	if sess == nil || a.plugins == nil {
 		return
+	}
+	var flushInput *string
+	if evType == protocol.ViewEventAction || evType == protocol.ViewEventDropdown {
+		if sess.inputDebounce != nil {
+			sess.inputDebounce.Stop()
+			sess.inputDebounce = nil
+		}
+		if sess.pendingInput != nil {
+			v := *sess.pendingInput
+			sess.pendingInput = nil
+			flushInput = &v
+		}
 	}
 	pluginID := sess.pluginID
 	sessionID := sess.id
 	viewID := sess.view.ViewID
 	go func() {
+		if flushInput != nil {
+			_, _ = a.plugins.SendViewEvent(context.Background(), pluginID, protocol.ViewEvent{
+				SessionID: sessionID,
+				ViewID:    viewID,
+				Type:      protocol.ViewEventInput,
+				TargetID:  "input",
+				Value:     *flushInput,
+			})
+		}
 		res, err := a.plugins.SendViewEvent(context.Background(), pluginID, protocol.ViewEvent{
 			SessionID: sessionID,
 			ViewID:    viewID,
@@ -799,7 +975,7 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 					}
 					if in.Changed() {
 						sess.lastSyncedSearch = sess.searchText
-						a.dispatchPluginViewEvent(sess, protocol.ViewEventSearch, "search", sess.searchText)
+						a.dispatchCoalescedSearch(sess, sess.searchText)
 					}
 				})
 			}
@@ -1000,7 +1176,7 @@ func (a *App) drawSplitIOLayout(c *ui.Context, theme *ui.Theme, sess *pluginView
 		}
 		if ta.Changed() {
 			sess.lastSyncedInput = sess.inputText
-			a.dispatchPluginViewEvent(sess, protocol.ViewEventInput, "input", sess.inputText)
+			a.dispatchCoalescedInput(sess, sess.inputText)
 		}
 	}
 

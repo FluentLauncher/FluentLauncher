@@ -3,7 +3,6 @@
 package search
 
 import (
-	"container/heap"
 	"context"
 	"slices"
 	"sort"
@@ -140,11 +139,10 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 	entries := e.entries
 	e.mu.RUnlock()
 
-	h := &resultHeap{}
-	heap.Init(h)
+	h := make(candidateHeap, 0, min(limit, len(entries)))
 	hasAliases := e.hasAliasRules.Load()
 	for i := range entries {
-		if err := ctx.Err(); err != nil {
+		if i&1023 == 0 && ctx.Err() != nil {
 			return nil
 		}
 		entry := &entries[i]
@@ -173,16 +171,19 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 			score += PersonalBonus(rule.profile, now)
 		}
 		result := candidate{entry: entry, score: score}
-		if h.Len() < limit {
-			heap.Push(h, result)
-		} else if candidateBetter(result, (*h)[0]) {
-			(*h)[0] = result
-			heap.Fix(h, 0)
+		if len(h) < limit {
+			h.push(result)
+		} else if candidateBetter(result, h[0]) {
+			h[0] = result
+			h.siftDown(0)
 		}
 	}
-	sort.Slice(*h, func(i, j int) bool { return candidateBetter((*h)[i], (*h)[j]) })
-	out := make([]model.Result, h.Len())
-	for i, result := range *h {
+	if ctx.Err() != nil {
+		return nil
+	}
+	sort.Slice(h, func(i, j int) bool { return candidateBetter(h[i], h[j]) })
+	out := make([]model.Result, len(h))
+	for i, result := range h {
 		out[i] = model.Result{Entry: result.entry.entry, Score: result.score}
 	}
 	return out
@@ -260,24 +261,30 @@ func scoreEntry(entry *indexedEntry, rule *personalRule, tokens []string, subseq
 	for j, token := range tokens {
 		best := match(entry.title, token, 11000)
 		for _, alias := range entry.aliases {
+			if best >= 12000 {
+				break
+			}
 			best = max(best, match(alias, token, 12000))
 		}
-		if rule != nil {
+		if rule != nil && best < 12000 {
 			for _, alias := range rule.aliases {
+				if best >= 12000 {
+					break
+				}
 				best = max(best, match(alias, token, 12000))
 			}
 		}
-		if entry.pinyin != entry.title {
+		if best < 8500 && entry.pinyin != entry.title {
 			best = max(best, match(entry.pinyin, token, 8500))
 		}
-		if entry.initials != entry.title {
+		if best < 8000 && entry.initials != entry.title {
 			best = max(best, match(entry.initials, token, 8000))
 		}
-		if len(entry.acronym) > 1 && entry.acronym != entry.title && entry.acronym != entry.initials {
+		if best < 8000 && len(entry.acronym) > 1 && entry.acronym != entry.title && entry.acronym != entry.initials {
 			best = max(best, match(entry.acronym, token, 8000))
 		}
-		if strings.Contains(entry.subtitle, token) {
-			best = max(best, 1000)
+		if best < 1000 && strings.Contains(entry.subtitle, token) {
+			best = 1000
 		}
 		if best == 0 && subseqOK[j] && subsequence(entry.title, token) {
 			best = 2000
@@ -291,18 +298,31 @@ func scoreEntry(entry *indexedEntry, rule *personalRule, tokens []string, subseq
 }
 
 func match(value, token string, exact int) int {
-	switch {
-	case value == token:
-		return exact
-	case strings.HasPrefix(value, token):
-		return exact - 2000
-	case strings.Contains(value, token):
-		return exact - 4000
+	i := strings.Index(value, token)
+	if i < 0 {
+		return 0
 	}
-	return 0
+	if i == 0 {
+		if len(value) == len(token) {
+			return exact
+		}
+		return exact - 2000
+	}
+	return exact - 4000
 }
 
 func subsequence(text, token string) bool {
+	if isPureASCII(token) {
+		rest := text
+		for i := 0; i < len(token); i++ {
+			idx := strings.IndexByte(rest, token[i])
+			if idx < 0 {
+				return false
+			}
+			rest = rest[idx+1:]
+		}
+		return true
+	}
 	rest := text
 	for _, r := range token {
 		i := strings.IndexRune(rest, r)
@@ -363,18 +383,39 @@ func candidateBetter(a, b candidate) bool {
 	return a.entry.entry.ID < b.entry.entry.ID
 }
 
-type resultHeap []candidate
+// candidateHeap is a non-boxing min-heap (worst retained candidate at index 0).
+type candidateHeap []candidate
 
-func (h resultHeap) Len() int           { return len(h) }
-func (h resultHeap) Less(i, j int) bool { return candidateBetter(h[j], h[i]) }
-func (h resultHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
-func (h *resultHeap) Push(x any)        { *h = append(*h, x.(candidate)) }
-func (h *resultHeap) Pop() any {
-	old := *h
-	n := len(old)
-	item := old[n-1]
-	*h = old[:n-1]
-	return item
+func (h *candidateHeap) push(c candidate) {
+	*h = append(*h, c)
+	i := len(*h) - 1
+	for i > 0 {
+		parent := (i - 1) / 2
+		if !candidateBetter((*h)[parent], (*h)[i]) {
+			break
+		}
+		(*h)[parent], (*h)[i] = (*h)[i], (*h)[parent]
+		i = parent
+	}
+}
+
+func (h candidateHeap) siftDown(i int) {
+	n := len(h)
+	for {
+		left := 2*i + 1
+		if left >= n {
+			break
+		}
+		worst := left
+		if right := left + 1; right < n && candidateBetter(h[left], h[right]) {
+			worst = right
+		}
+		if !candidateBetter(h[i], h[worst]) {
+			break
+		}
+		h[i], h[worst] = h[worst], h[i]
+		i = worst
+	}
 }
 
 // Settings is used by providers that read the current configuration.

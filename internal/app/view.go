@@ -423,7 +423,7 @@ func (a *App) drawBackground(c *ui.Context, theme *ui.Theme) {
 	imageLayer := layer()
 	if image && a.background != nil {
 		if value.ImageBlur > 0 {
-			imageLayer.Blur(float32(value.ImageBlur))
+			imageLayer.Blur(float32(value.ImageBlur)).Cache()
 		}
 		imageLayer.Opacity(opacity)
 		imageLayer.Draw(func(p *ui.Painter, r ui.Rect) {

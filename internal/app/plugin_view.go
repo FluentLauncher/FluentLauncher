@@ -51,11 +51,14 @@ type pluginViewSession struct {
 	inlineHandle      ui.Handle
 	dropdownValues    map[string]*string
 	selectableTexts   map[string]*string
-	ctrlBools         map[string]*bool
-	ctrlNums          map[string]*float64
-	ctrlTexts         map[string]*string
-	ctrlCollapsibles  map[string]*bool
-	listState         ui.ListState
+	ctrlBools             map[string]*bool
+	ctrlNums              map[string]*float64
+	ctrlTexts             map[string]*string
+	ctrlCollapsibles      map[string]*bool
+	inFlightControls      map[string]bool
+	pendingControlChanges map[string]string
+	lastSliderSent        map[string]string
+	listState             ui.ListState
 	listHover         int
 	listHoverNext     int
 	detailScroll      ui.ScrollState
@@ -445,6 +448,70 @@ func (a *App) applyHostViewClose(pluginID, sessionID string) error {
 	}
 	a.closePluginViewSession(sess, true)
 	return nil
+}
+
+// dispatchCoalescedControlChange keeps at most one in-flight ViewEventChange
+// per control on a session, coalescing intermediate drag updates (such as
+// sliders) so rapid mouse motion cannot flood the plugin RPC queue or cause
+// out-of-order responses to snap the thumb backward.
+func (a *App) dispatchCoalescedControlChange(sess *pluginViewSession, targetID, value string) {
+	if sess == nil || a.plugins == nil || targetID == "" {
+		return
+	}
+	if sess.inFlightControls == nil {
+		sess.inFlightControls = map[string]bool{}
+	}
+	if sess.pendingControlChanges == nil {
+		sess.pendingControlChanges = map[string]string{}
+	}
+	if sess.inFlightControls[targetID] {
+		sess.pendingControlChanges[targetID] = value
+		return
+	}
+	sess.inFlightControls[targetID] = true
+	pluginID := sess.pluginID
+	sessionID := sess.id
+	viewID := sess.view.ViewID
+	go func() {
+		res, err := a.plugins.SendViewEvent(context.Background(), pluginID, protocol.ViewEvent{
+			SessionID: sessionID,
+			ViewID:    viewID,
+			Type:      protocol.ViewEventChange,
+			TargetID:  targetID,
+			Value:     value,
+		})
+		a.publishUpdate(func() {
+			current := a.findPluginViewSession(sessionID)
+			if current == nil {
+				return
+			}
+			delete(current.inFlightControls, targetID)
+			if err != nil {
+				delete(current.pendingControlChanges, targetID)
+				current.busy = false
+				current.errText = err.Error()
+				a.invalidateViewSession(current)
+				return
+			}
+			if pendingVal, hasMore := current.pendingControlChanges[targetID]; hasMore {
+				delete(current.pendingControlChanges, targetID)
+				a.dispatchCoalescedControlChange(current, targetID, pendingVal)
+				return
+			}
+			current.busy = false
+			if res.Close {
+				a.closePluginViewSession(current, true)
+				return
+			}
+			if res.View != nil {
+				current.syncFromModel(*res.View)
+				if current.detached && current.win != nil && res.View.Title != "" {
+					current.win.SetTitle(current.pluginName + " · " + res.View.Title)
+				}
+			}
+			a.invalidateViewSession(current)
+		})
+	}()
 }
 
 func (a *App) dispatchPluginViewEvent(sess *pluginViewSession, evType, targetID, value string) {

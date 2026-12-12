@@ -520,6 +520,7 @@ func (c *Client) requestLocked(ctx context.Context, method string, text requestT
 		return nil, errors.New(text.timeout(timeout.Milliseconds()))
 	}
 	if errors.Is(err, io.EOF) {
+		c.stopLocked()
 		return nil, errors.New(locales.PluginExitedNoResult())
 	}
 	return nil, err

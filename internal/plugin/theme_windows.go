@@ -26,7 +26,7 @@ func (c *Client) syncThemeLocked(ctx context.Context) error {
 	if theme == nil || (c.sentTheme != nil && *c.sentTheme == *theme) {
 		return nil
 	}
-	if _, err := c.requestLocked(ctx, "setTheme", reqExecute, *theme, time.Second); err != nil {
+	if _, err := c.requestLocked(ctx, "setTheme", reqExecute, *theme, 2*time.Second); err != nil {
 		return err
 	}
 	c.sentTheme = theme

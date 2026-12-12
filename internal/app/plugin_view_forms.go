@@ -53,6 +53,12 @@ func (s *pluginViewSession) syncControlState(blocks []protocol.ViewBlock) {
 					continue
 				}
 				ctrl := blk.Control
+				if s.inFlightControls[ctrl.ID] {
+					continue
+				}
+				if _, pending := s.pendingControlChanges[ctrl.ID]; pending {
+					continue
+				}
 				switch ctrl.Kind {
 				case protocol.ControlSwitch:
 					if p, ok := s.ctrlBools[ctrl.ID]; ok {
@@ -68,6 +74,7 @@ func (s *pluginViewSession) syncControlState(blocks []protocol.ViewBlock) {
 						v := ctrl.NumberValue
 						s.ctrlNums[ctrl.ID] = &v
 					}
+					delete(s.lastSliderSent, ctrl.ID)
 				case protocol.ControlSelect:
 					label := optionLabelForValue(ctrl.Options, ctrl.TextValue)
 					if p, ok := s.ctrlTexts[ctrl.ID]; ok {
@@ -255,7 +262,14 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 				if ui.Slider(c, ptr, minV, maxV).FillWidth().Disabled(ctrl.Disabled).Changed() {
 					snapped := snapToStep(*ptr, minV, maxV, step)
 					*ptr = snapped
-					a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, formatControlNumber(snapped, step))
+					valStr := formatControlNumber(snapped, step)
+					if sess.lastSliderSent == nil {
+						sess.lastSliderSent = map[string]string{}
+					}
+					if sess.lastSliderSent[ctrl.ID] != valStr {
+						sess.lastSliderSent[ctrl.ID] = valStr
+						a.dispatchCoalescedControlChange(sess, ctrl.ID, valStr)
+					}
 				}
 				if ctrl.Description != "" {
 					ui.Text(c, ctrl.Description).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Wrap()
@@ -642,7 +656,16 @@ func (a *App) renderEmbeddedSettingsView(c *ui.Context, theme *ui.Theme, manifes
 		}
 
 		if sess.errText != "" {
-			ui.Text(c, sess.errText).TextColor(theme.Danger).Wrap()
+			ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, sess.errText).TextColor(theme.Danger).Grow(1).MinWidth(0).Wrap()
+				compactButton(c, locales.SettingsPluginsRestart()).Shrink(0).OnClick(func() {
+					a.market.settingsSess = nil
+					a.market.settingsSessKey = ""
+					if a.settingsWin != nil {
+						a.settingsWin.Invalidate()
+					}
+				})
+			})
 			// Fall back to static L1 settings if available and dynamic view failed.
 			if len(manifest.Settings) > 0 {
 				a.pluginSettings(c, manifest)

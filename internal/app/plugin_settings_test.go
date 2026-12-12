@@ -136,3 +136,58 @@ func TestPluginViewDynamicFormBlocksAndEmbeddedSettings(t *testing.T) {
 	}, 960, 760)
 	tt.Frame()
 }
+
+func TestPluginViewControlStateSkipsInFlightSliderOverwrite(t *testing.T) {
+	sess := &pluginViewSession{
+		id:               "pv-slider-test",
+		pluginID:         "official.monitor",
+		inFlightControls: map[string]bool{"taskbarOffsetX": true},
+		lastSliderSent:   map[string]string{"taskbarOffsetX": "120"},
+	}
+	v := 120.0
+	sess.ctrlNums = map[string]*float64{"taskbarOffsetX": &v}
+	vm := protocol.ViewModel{
+		ViewID: "settings",
+		Blocks: []protocol.ViewBlock{
+			{Kind: "control", Control: &protocol.ViewControl{ID: "taskbarOffsetX", Kind: protocol.ControlSlider, NumberValue: 8}},
+		},
+	}
+	sess.syncControlState(vm.Blocks)
+	if *sess.ctrlNums["taskbarOffsetX"] != 120 {
+		t.Fatalf("expected in-flight slider value preserved at 120, got %v", *sess.ctrlNums["taskbarOffsetX"])
+	}
+
+	delete(sess.inFlightControls, "taskbarOffsetX")
+	sess.syncControlState(vm.Blocks)
+	if *sess.ctrlNums["taskbarOffsetX"] != 8 {
+		t.Fatalf("expected settled slider value synced to 8, got %v", *sess.ctrlNums["taskbarOffsetX"])
+	}
+	if _, exists := sess.lastSliderSent["taskbarOffsetX"]; exists {
+		t.Fatal("expected lastSliderSent cleared after server sync")
+	}
+}
+
+func TestPluginViewEmbeddedSettingsErrorShowsRecoveryUI(t *testing.T) {
+	a := newPluginsApp(t)
+	sess := &pluginViewSession{
+		id:         "pv-err-settings",
+		pluginID:   "official.monitor",
+		pluginName: "Monitor",
+		embedded:   true,
+		errText:    "插件已退出，没有返回结果",
+	}
+	a.market.settingsSess = sess
+	a.market.settingsSessKey = "official.monitor:1.3.0:settings"
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := *c.Theme()
+		a.applyUITheme(&theme)
+		c.SetTheme(&theme)
+		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
+			a.renderEmbeddedSettingsView(c, &theme, protocol.Manifest{
+				ID: "official.monitor", Name: "Monitor", Version: "1.3.0", SettingsView: "settings",
+			})
+		})
+	}, 960, 760)
+	tt.Frame()
+}

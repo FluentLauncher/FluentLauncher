@@ -83,11 +83,19 @@ func (s *pluginViewSession) syncControlState(blocks []protocol.ViewBlock) {
 						s.ctrlTexts[ctrl.ID] = &label
 					}
 				case protocol.ControlText, protocol.ControlColor:
+					if s.lastSyncedCtrlTexts == nil {
+						s.lastSyncedCtrlTexts = map[string]string{}
+					}
+					lastSynced, hasSynced := s.lastSyncedCtrlTexts[ctrl.ID]
 					if p, ok := s.ctrlTexts[ctrl.ID]; ok {
-						*p = ctrl.TextValue
+						if !hasSynced || (ctrl.TextValue != lastSynced && strings.TrimSpace(*p) != ctrl.TextValue) {
+							*p = ctrl.TextValue
+						}
+						s.lastSyncedCtrlTexts[ctrl.ID] = ctrl.TextValue
 					} else {
 						v := ctrl.TextValue
 						s.ctrlTexts[ctrl.ID] = &v
+						s.lastSyncedCtrlTexts[ctrl.ID] = ctrl.TextValue
 					}
 				}
 			}
@@ -349,13 +357,21 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 					ptr = &v
 					sess.ctrlTexts[ctrl.ID] = ptr
 				}
-				ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
-					in := ui.TextInput(c, ptr).Width(160).Placeholder(ctrl.Placeholder).Label(ctrl.Title).Disabled(ctrl.Disabled)
+				if ctrl.Span >= 2 {
+					ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Wrap()
+					in := ui.TextInput(c, ptr).FillWidth().Placeholder(ctrl.Placeholder).Label(ctrl.Title).Disabled(ctrl.Disabled)
 					in.OnChange(func() {
-						a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, *ptr)
+						a.dispatchCoalescedControlChange(sess, ctrl.ID, *ptr)
 					})
-				})
+				} else {
+					ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
+						in := ui.TextInput(c, ptr).Width(180).Placeholder(ctrl.Placeholder).Label(ctrl.Title).Disabled(ctrl.Disabled)
+						in.OnChange(func() {
+							a.dispatchCoalescedControlChange(sess, ctrl.ID, *ptr)
+						})
+					})
+				}
 				if ctrl.Description != "" {
 					ui.Text(c, ctrl.Description).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Wrap()
 				}
@@ -430,11 +446,11 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 					in.OnChange(func() {
 						v := strings.TrimSpace(*ptr)
 						if v == "" {
-							a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, "")
+							a.dispatchCoalescedControlChange(sess, ctrl.ID, "")
 							return
 						}
 						if _, ok := settings.TryParseColor(v); ok {
-							a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, v)
+							a.dispatchCoalescedControlChange(sess, ctrl.ID, v)
 						}
 					})
 					if strings.TrimSpace(*ptr) != "" {
@@ -444,7 +460,7 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 						}
 						clr.OnClick(func() {
 							*ptr = ""
-							a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, "")
+							a.dispatchCoalescedControlChange(sess, ctrl.ID, "")
 						}).Children(func() {
 							ui.Text(c, "×").FontSize(12).TextColor(theme.TextMuted)
 						})

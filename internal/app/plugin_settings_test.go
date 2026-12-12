@@ -191,3 +191,108 @@ func TestPluginViewEmbeddedSettingsErrorShowsRecoveryUI(t *testing.T) {
 	}, 960, 760)
 	tt.Frame()
 }
+
+func TestPluginViewControlTextFullWidthAndSyncProtection(t *testing.T) {
+	a := newPluginsApp(t)
+	sess := &pluginViewSession{
+		id:         "pv-text-test",
+		pluginID:   "official.english",
+		pluginName: "English",
+		embedded:   true,
+	}
+	vm := protocol.ViewModel{
+		ViewID: "settings",
+		Title:  "English Settings",
+		Layout: protocol.ViewLayoutCard,
+		Blocks: []protocol.ViewBlock{
+			{
+				Kind:    "grid",
+				ID:      "ai",
+				Columns: 2,
+				Children: []protocol.ViewBlock{
+					{Kind: "control", Control: &protocol.ViewControl{
+						ID:          "aiBaseURL",
+						Kind:        protocol.ControlText,
+						Title:       "AI Base URL",
+						Description: "OpenAI-compatible endpoint",
+						TextValue:   "https://api.example.com/v1",
+						Placeholder: "https://api.openai.com/v1",
+						Span:        2,
+					}},
+				},
+			},
+		},
+	}
+	sess.syncFromModel(vm)
+	if got := *sess.ctrlTexts["aiBaseURL"]; got != "https://api.example.com/v1" {
+		t.Fatalf("initial sync got %q", got)
+	}
+
+	// Simulate user typing a trailing space while plugin trims it on echo-back.
+	*sess.ctrlTexts["aiBaseURL"] = "https://api.example.com/v1 "
+	sess.syncControlState(vm.Blocks)
+	if got := *sess.ctrlTexts["aiBaseURL"]; got != "https://api.example.com/v1 " {
+		t.Fatalf("expected trailing space preserved while editing, got %q", got)
+	}
+
+	// Simulate user typing a new value with trailing space; plugin responds with trimmed value.
+	*sess.ctrlTexts["aiBaseURL"] = "https://api.deepseek.com/v1 "
+	vmTrimmed := vm
+	vmTrimmed.Blocks = []protocol.ViewBlock{
+		{
+			Kind:    "grid",
+			ID:      "ai",
+			Columns: 2,
+			Children: []protocol.ViewBlock{
+				{Kind: "control", Control: &protocol.ViewControl{
+					ID:        "aiBaseURL",
+					Kind:      protocol.ControlText,
+					Title:     "AI Base URL",
+					TextValue: "https://api.deepseek.com/v1",
+					Span:      2,
+				}},
+			},
+		},
+	}
+	sess.syncControlState(vmTrimmed.Blocks)
+	if got := *sess.ctrlTexts["aiBaseURL"]; got != "https://api.deepseek.com/v1 " {
+		t.Fatalf("expected trimmed echo not to strip active trailing space, got %q", got)
+	}
+
+	// Simulate server reset (e.g. "Reset Defaults" button clears value to "").
+	vmReset := vm
+	vmReset.Blocks = []protocol.ViewBlock{
+		{
+			Kind:    "grid",
+			ID:      "ai",
+			Columns: 2,
+			Children: []protocol.ViewBlock{
+				{Kind: "control", Control: &protocol.ViewControl{
+					ID:        "aiBaseURL",
+					Kind:      protocol.ControlText,
+					Title:     "AI Base URL",
+					TextValue: "",
+					Span:      2,
+				}},
+			},
+		},
+	}
+	sess.syncControlState(vmReset.Blocks)
+	if got := *sess.ctrlTexts["aiBaseURL"]; got != "" {
+		t.Fatalf("expected server reset to clear input, got %q", got)
+	}
+
+	a.market.settingsSess = sess
+	a.market.settingsSessKey = "official.english:1.4.0:settings"
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := *c.Theme()
+		a.applyUITheme(&theme)
+		c.SetTheme(&theme)
+		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
+			a.renderEmbeddedSettingsView(c, &theme, protocol.Manifest{
+				ID: "official.english", Name: "English", Version: "1.4.0", SettingsView: "settings",
+			})
+		})
+	}, 960, 760)
+	tt.Frame()
+}

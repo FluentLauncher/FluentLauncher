@@ -54,6 +54,7 @@ type pluginViewSession struct {
 	ctrlBools             map[string]*bool
 	ctrlNums              map[string]*float64
 	ctrlTexts             map[string]*string
+	lastSyncedCtrlTexts   map[string]string
 	ctrlCollapsibles      map[string]*bool
 	inFlightControls      map[string]bool
 	pendingControlChanges map[string]string
@@ -116,6 +117,7 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 		s.detailScroll.X = 0
 		s.detailScroll.Y = 0
 		s.needsInitialFocus = true
+		clear(s.lastSyncedCtrlTexts)
 	}
 	// Sync search/input values when switching views/tabs or when the plugin
 	// explicitly pushed a new value that differs from our last synced snapshot.

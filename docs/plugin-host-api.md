@@ -74,9 +74,13 @@ type Host interface {
 
 ## 独立配置与数据
 
-设置类型：`text`、`bool`、`choice`、`number`。choice 声明字符串 `options`，number 可选 `min` / `max`；所有字段必须有类型正确的 `default`。最多 50 项，不支持密码 / 凭据字段。
+插件设置支持三层分级模式，完整协议、布局积木与迁移清单见 [插件设置页三层架构与动态表单视图规范](plugin-settings-views.md)：
 
-宿主详情生成原生文本、开关、选择与数字控件，改动约 400ms 后保存。关闭设置窗口或退出前会刷新尚未落盘的编辑。过期或已取消的写入在原子替换前再次检查，防止旧输入或旧进程会话覆盖新值。
+- **L1 静态 Schema**：在 Manifest 声明 `settings`（支持 `text`、`bool`、`choice`、`number`，可选 `group` 分组，最多 60 项，所有字段必须有类型正确的 `default`），宿主自动按分组双列卡片渲染，改动约 400ms 后保存。
+- **L2 动态设置视图（推荐复杂插件）**：在 Manifest 声明 `"settingsView": "<viewId>"`，由插件通过 `views.v1` 的 `grid` / `collapsible` / `control`（`switch`、`slider`、`chips`、`select`、`color`、`number`、`text`）自主编排布局、条件联动与多语言，宿主原生内嵌渲染并支持一键弹出独立窗口。
+- **L3 自定义窗口**：在 Manifest 声明 `"settingsCommand": "<commandId>"`，宿主展示入口按钮并触发插件自绘独立窗口。
+
+关闭设置窗口或退出前会刷新尚未落盘的编辑。过期或已取消的写入在原子替换前再次检查，防止旧输入或旧进程会话覆盖新值。
 
 - 数据：`%LOCALAPPDATA%\FluentLauncher\plugin-data\<id>`。
 - 配置：数据目录下 `config.json`，只保存当前声明的配置项。

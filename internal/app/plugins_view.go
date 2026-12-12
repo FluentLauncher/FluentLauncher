@@ -28,11 +28,16 @@ type marketplaceState struct {
 	configValues         map[string]*pluginSettingValue
 	configEdits          map[string]*atomic.Uint64
 	configWrites         map[string]*pluginSettingWrite
+	settingsSess         *pluginViewSession
+	settingsSessKey      string
 	browseScroll         [3]ui.ScrollState
 	detailScroll         ui.ScrollState
 }
 
 func (a *App) openPluginDetails(id string) {
+	if a.market.detail != id {
+		a.closeEmbeddedSettingsView()
+	}
 	a.market.detail = id
 	a.market.diagnostics = false
 	a.market.detailScroll.X, a.market.detailScroll.Y = 0, 0

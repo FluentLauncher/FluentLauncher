@@ -1354,6 +1354,7 @@ func (a *App) openSettings() {
 		a.shortcutEdit = shortcutEditor{}
 		a.flushSettingsDraft()
 		a.flushPluginSettings()
+		a.closeEmbeddedSettingsView()
 		a.settingsWin.Hide()
 	})
 	a.settingsWin.OnBlur(func() {

@@ -18,6 +18,17 @@ const (
 	ViewEventInput    = "input"
 	ViewEventDropdown = "dropdown"
 	ViewEventAction   = "action"
+	ViewEventChange   = "change"
+)
+
+const (
+	ControlSwitch = "switch"
+	ControlSlider = "slider"
+	ControlSelect = "select"
+	ControlNumber = "number"
+	ControlText   = "text"
+	ControlChips  = "chips"
+	ControlColor  = "color"
 )
 
 type OpenViewAction struct {
@@ -120,6 +131,7 @@ type ViewListItem struct {
 
 type ViewBlock struct {
 	Kind       string       `json:"kind"`
+	ID         string       `json:"id,omitempty"`
 	Title      string       `json:"title,omitempty"`
 	Subtitle   string       `json:"subtitle,omitempty"`
 	Text       string       `json:"text,omitempty"`
@@ -128,4 +140,33 @@ type ViewBlock struct {
 	Selectable bool         `json:"selectable,omitempty"`
 	Badges     []string     `json:"badges,omitempty"`
 	Buttons    []ViewButton `json:"buttons,omitempty"`
+	Columns    int          `json:"columns,omitempty"`   // grid: 1..3
+	Collapsed  bool         `json:"collapsed,omitempty"` // collapsible initial state
+	Children   []ViewBlock  `json:"children,omitempty"`  // grid / collapsible children
+	Control    *ViewControl `json:"control,omitempty"`   // control block
+}
+
+type ViewControlOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+type ViewControl struct {
+	ID          string              `json:"id"`
+	Kind        string              `json:"kind"` // switch, slider, select, number, text, chips, color
+	Title       string              `json:"title"`
+	Description string              `json:"description,omitempty"`
+	Disabled    bool                `json:"disabled,omitempty"`
+	Span        int                 `json:"span,omitempty"`
+	BoolValue   bool                `json:"boolValue,omitempty"`
+	NumberValue float64             `json:"numberValue,omitempty"`
+	TextValue   string              `json:"textValue,omitempty"`
+	Selected    []string            `json:"selected,omitempty"`
+	Min         *float64            `json:"min,omitempty"`
+	Max         *float64            `json:"max,omitempty"`
+	Step        *float64            `json:"step,omitempty"`
+	Unit        string              `json:"unit,omitempty"`
+	Placeholder string              `json:"placeholder,omitempty"`
+	Options     []ViewControlOption `json:"options,omitempty"`
+	Swatches    []string            `json:"swatches,omitempty"`
 }

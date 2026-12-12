@@ -13,7 +13,7 @@ import (
 
 func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 	theme := c.Theme()
-	compactButton(c, locales.MarketBack()).AlignSelf(ui.Start).OnClick(func() { a.market.detail = "" })
+	compactButton(c, locales.MarketBack()).AlignSelf(ui.Start).OnClick(func() { a.closeEmbeddedSettingsView(); a.market.detail = "" })
 	ui.Row(c).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
 		a.marketIcon(c, item, theme.Space(16))
 		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space(1)).Children(func() {
@@ -77,7 +77,7 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 			}
 			compactButton(c, locales.CommonUninstall()).Disabled(a.official.installing).OnClick(func() { a.uninstallPlugin(item.ID) })
 		})
-		a.pluginSettings(c, manifest)
+		a.pluginSettingsSection(c, status, manifest)
 		if len(manifest.Commands) > 0 {
 			ui.Text(c, locales.MarketCommands()).Bold().TextColor(theme.Text)
 			for _, command := range manifest.Commands {

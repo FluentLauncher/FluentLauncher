@@ -173,6 +173,8 @@ type Manifest struct {
 	HostServices         []string             `json:"hostServices,omitempty"`
 	RequiredHostServices []ServiceRequirement `json:"requiredHostServices,omitempty"`
 	Settings             []SettingDefinition  `json:"settings,omitempty"`
+	SettingsView         string               `json:"settingsView,omitempty"`
+	SettingsCommand      string               `json:"settingsCommand,omitempty"`
 	BackgroundStartup    bool                 `json:"backgroundStartup,omitempty"`
 }
 
@@ -265,6 +267,21 @@ func (m Manifest) Validate() error {
 				return fmt.Errorf("duplicate command shortcut: %s", normal)
 			}
 			seen[normal] = true
+		}
+	}
+	if m.SettingsView != "" && (!ValidID(m.SettingsView) || len(m.SettingsView) > 200) {
+		return fmt.Errorf("invalid plugin settingsView: %s", m.SettingsView)
+	}
+	if m.SettingsCommand != "" {
+		foundInvoke := false
+		for _, command := range m.Commands {
+			if command.ID == m.SettingsCommand && command.Activation == "invoke" {
+				foundInvoke = true
+				break
+			}
+		}
+		if !foundInvoke {
+			return fmt.Errorf("settingsCommand must reference an invoke command: %s", m.SettingsCommand)
 		}
 	}
 	return nil

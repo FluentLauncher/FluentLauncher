@@ -66,3 +66,73 @@ func TestPluginSettingsTwoColumnGroupedLayout(t *testing.T) {
 		t.Fatalf("expected opacity step 0.05, got %v", got)
 	}
 }
+
+func TestPluginViewDynamicFormBlocksAndEmbeddedSettings(t *testing.T) {
+	a := newPluginsApp(t)
+	minGap, maxGap, stepGap := 2.0, 40.0, 1.0
+	sess := &pluginViewSession{
+		id:         "pv-test-settings",
+		pluginID:   "official.monitor",
+		pluginName: "Monitor",
+		embedded:   true,
+	}
+	vm := protocol.ViewModel{
+		ViewID:     "settings",
+		Title:      "Monitor Settings",
+		Layout:     protocol.ViewLayoutCard,
+		Detachable: true,
+		ActiveTab:  "taskbar",
+		Tabs: []protocol.ViewTab{
+			{ID: "float", Title: "Float"},
+			{ID: "taskbar", Title: "Taskbar"},
+		},
+		Blocks: []protocol.ViewBlock{
+			{
+				Kind:    "grid",
+				ID:      "g1",
+				Title:   "Taskbar Layout",
+				Columns: 2,
+				Children: []protocol.ViewBlock{
+					{Kind: "control", Control: &protocol.ViewControl{ID: "showTb", Kind: protocol.ControlSwitch, Title: "Enable Taskbar", BoolValue: true}},
+					{Kind: "control", Control: &protocol.ViewControl{ID: "gap", Kind: protocol.ControlSlider, Title: "Column Gap", NumberValue: 8, Min: &minGap, Max: &maxGap, Step: &stepGap, Unit: "px"}},
+					{Kind: "control", Control: &protocol.ViewControl{
+						ID: "items", Kind: protocol.ControlChips, Title: "Visible Items", Span: 2,
+						Selected: []string{"cpu", "net"},
+						Options:  []protocol.ViewControlOption{{Value: "cpu", Label: "CPU"}, {Value: "mem", Label: "RAM"}, {Value: "net", Label: "Net"}},
+					}},
+					{Kind: "control", Control: &protocol.ViewControl{
+						ID: "order", Kind: protocol.ControlSelect, Title: "Net Order", TextValue: "up_top",
+						Options: []protocol.ViewControlOption{{Value: "up_top", Label: "Up on top"}, {Value: "down_top", Label: "Down on top"}},
+					}},
+					{Kind: "control", Control: &protocol.ViewControl{
+						ID: "downColor", Kind: protocol.ControlColor, Title: "Download Color", TextValue: "#4CC2FF",
+						Swatches: []string{"#4CC2FF", "#3BD671", "#FFB020"},
+					}},
+				},
+			},
+			{
+				Kind:      "collapsible",
+				ID:        "adv",
+				Title:     "Advanced",
+				Collapsed: false,
+				Children: []protocol.ViewBlock{
+					{Kind: "control", Control: &protocol.ViewControl{ID: "offset", Kind: protocol.ControlNumber, Title: "Offset X", NumberValue: 0, Unit: "px"}},
+					{Kind: "control", Control: &protocol.ViewControl{ID: "nic", Kind: protocol.ControlText, Title: "Adapter", TextValue: "", Placeholder: "Auto"}},
+				},
+			},
+		},
+	}
+	sess.syncFromModel(vm)
+	a.market.settingsSess = sess
+	a.market.settingsSessKey = "official.monitor:1.3.0:settings"
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := *c.Theme()
+		a.applyUITheme(&theme)
+		c.SetTheme(&theme)
+		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
+			a.renderEmbeddedSettingsView(c, &theme, protocol.Manifest{ID: "official.monitor", Name: "Monitor", Version: "1.3.0", SettingsView: "settings"})
+		})
+	}, 960, 760)
+	tt.Frame()
+}

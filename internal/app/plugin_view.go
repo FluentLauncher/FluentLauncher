@@ -37,6 +37,7 @@ type pluginViewSession struct {
 	pluginName string
 	view       protocol.ViewModel
 	detached   bool
+	embedded   bool
 	pinned     bool
 	win        *mygo.Window
 	errText    string
@@ -50,6 +51,10 @@ type pluginViewSession struct {
 	inlineHandle      ui.Handle
 	dropdownValues    map[string]*string
 	selectableTexts   map[string]*string
+	ctrlBools         map[string]*bool
+	ctrlNums          map[string]*float64
+	ctrlTexts         map[string]*string
+	ctrlCollapsibles  map[string]*bool
 	listState         ui.ListState
 	listHover         int
 	listHoverNext     int
@@ -133,6 +138,7 @@ func (s *pluginViewSession) syncFromModel(vm protocol.ViewModel) {
 			s.detailScroll.Y = 0
 		}
 	}
+	s.syncControlState(vm.Blocks)
 }
 
 func (s *pluginViewSession) invalidate(panel *mygo.Window) {
@@ -145,6 +151,19 @@ func (s *pluginViewSession) invalidate(panel *mygo.Window) {
 	}
 }
 
+func (a *App) invalidateViewSession(s *pluginViewSession) {
+	if s == nil {
+		return
+	}
+	if s.embedded {
+		if a.settingsWin != nil {
+			a.settingsWin.Invalidate()
+		}
+		return
+	}
+	s.invalidate(a.panel)
+}
+
 func (a *App) nextPluginViewSessionID() string {
 	return fmt.Sprintf("pv-%d", a.viewSeq.Add(1))
 }
@@ -152,6 +171,9 @@ func (a *App) nextPluginViewSessionID() string {
 func (a *App) findPluginViewSession(sessionID string) *pluginViewSession {
 	if a.panelView != nil && a.panelView.id == sessionID {
 		return a.panelView
+	}
+	if a.market.settingsSess != nil && a.market.settingsSess.id == sessionID {
+		return a.market.settingsSess
 	}
 	if a.pluginWins != nil {
 		if sess, ok := a.pluginWins[sessionID]; ok {
@@ -243,14 +265,14 @@ func (a *App) fetchOpenViewInto(pluginID, sessionID, viewID string, params map[s
 		if err != nil {
 			sess.view.Loading = false
 			sess.errText = err.Error()
-			sess.invalidate(a.panel)
+			a.invalidateViewSession(sess)
 			return
 		}
 		sess.syncFromModel(vm)
 		if sess.detached && sess.win != nil && vm.Title != "" {
 			sess.win.SetTitle(sess.pluginName + " · " + vm.Title)
 		}
-		sess.invalidate(a.panel)
+		a.invalidateViewSession(sess)
 	})
 }
 
@@ -357,6 +379,13 @@ func (a *App) handlePluginStopped(pluginID string) {
 				a.panel.Invalidate()
 			}
 		}
+		if a.market.settingsSess != nil && a.market.settingsSess.pluginID == pluginID {
+			a.market.settingsSess = nil
+			a.market.settingsSessKey = ""
+			if a.settingsWin != nil {
+				a.settingsWin.Invalidate()
+			}
+		}
 		for id, sess := range a.pluginWins {
 			if sess.pluginID == pluginID {
 				delete(a.pluginWins, id)
@@ -371,6 +400,7 @@ func (a *App) handlePluginStopped(pluginID string) {
 }
 
 func (a *App) closeAllPluginViews() {
+	a.closeEmbeddedSettingsView()
 	if a.panelView != nil {
 		sess := a.panelView
 		a.panelView = nil
@@ -401,7 +431,7 @@ func (a *App) applyHostViewUpdate(pluginID, sessionID string, vm protocol.ViewMo
 	if sess.detached && sess.win != nil && vm.Title != "" {
 		sess.win.SetTitle(sess.pluginName + " · " + vm.Title)
 	}
-	sess.invalidate(a.panel)
+	a.invalidateViewSession(sess)
 	return nil
 }
 
@@ -440,7 +470,7 @@ func (a *App) dispatchPluginViewEvent(sess *pluginViewSession, evType, targetID,
 			current.busy = false
 			if err != nil {
 				current.errText = err.Error()
-				current.invalidate(a.panel)
+				a.invalidateViewSession(current)
 				return
 			}
 			if res.Close {
@@ -453,7 +483,7 @@ func (a *App) dispatchPluginViewEvent(sess *pluginViewSession, evType, targetID,
 					current.win.SetTitle(current.pluginName + " · " + res.View.Title)
 				}
 			}
-			current.invalidate(a.panel)
+			a.invalidateViewSession(current)
 		})
 	}()
 }
@@ -1082,6 +1112,12 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 			})
 		case "divider":
 			ui.Divider(c)
+		case "grid":
+			a.drawGridBlock(c, theme, sess, blk)
+		case "collapsible":
+			a.drawCollapsibleBlock(c, theme, sess, blk)
+		case "control":
+			a.drawControlBlock(c, theme, sess, blk.Control)
 		}
 	}
 }

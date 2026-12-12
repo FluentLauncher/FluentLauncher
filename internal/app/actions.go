@@ -215,7 +215,7 @@ func (a *App) showWorkspaceResult(name string, steps []settings.WorkspaceStep) {
 	if old != nil {
 		old.Close()
 	}
-	a.applyBackdrop(a.displayTheme())
+	a.applyWindowBackdrop(win, a.displayTheme())
 	win.Show()
 }
 

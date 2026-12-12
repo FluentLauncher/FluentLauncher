@@ -367,7 +367,6 @@ func (a *App) ready() {
 	a.panel.OnBlur(a.hidePanel)
 	a.panel.OnShow(func() { slog.Debug("panel_shown") })
 	a.panel.OnMove(a.scheduleAnchorCapture)
-	a.createVolumeOverlay()
 	a.setUpTray()
 	a.plugins.OnCommandsChanged(func() {
 		a.invalidateShortcutCache()
@@ -601,8 +600,14 @@ func (a *App) refreshIfStale() {
 }
 
 func (a *App) show() {
+	a.showWithQuery("")
+}
+
+func (a *App) showWithQuery(initialQuery string) {
 	a.positionPanel()
-	if !a.settings.KeepLastQuery {
+	if initialQuery != "" {
+		a.query = initialQuery
+	} else if !a.settings.KeepLastQuery {
 		a.query = ""
 	}
 	a.notice = ""
@@ -654,9 +659,11 @@ func (a *App) positionPanelSize(width, height int, anchorX, anchorY float64) {
 	// MyGo 0.11 maps every monitor into one DIP space without overlaps, and
 	// SetBounds converts with the scale of the monitor the rectangle is on,
 	// so a work area in DIPs places the panel right across mixed scales.
-	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+	var display mygo.Display
 	if a.settings.Placement == settings.PlacementPrimaryScreen {
 		display = mygo.Screen.PrimaryDisplay()
+	} else {
+		display = mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	}
 	work := display.WorkArea
 	if work.Width <= 0 || work.Height <= 0 {
@@ -667,7 +674,10 @@ func (a *App) positionPanelSize(width, height int, anchorX, anchorY float64) {
 	}
 	rect := layout.Calculate(layout.WorkArea{X: work.X, Y: work.Y, Width: work.Width, Height: work.Height},
 		1, float64(width), float64(height), &layout.Anchor{X: anchorX, Y: anchorY})
-	a.panel.SetBounds(mygo.Rectangle{X: rect.X, Y: rect.Y, Width: rect.Width, Height: rect.Height})
+	target := mygo.Rectangle{X: rect.X, Y: rect.Y, Width: rect.Width, Height: rect.Height}
+	if a.panel.Bounds() != target {
+		a.panel.SetBounds(target)
+	}
 }
 
 // previewPanelSize applies the draft size to the panel while the settings
@@ -1050,7 +1060,6 @@ func (a *App) applyThemeFrom(value settings.ThemeSettings) {
 // Mica uses the unmodified system backdrop. Clear live desktop blur before
 // enabling it, and clear the system backdrop before enabling acrylic blur.
 func (a *App) applyBackdrop(value settings.ThemeSettings) {
-	blur := blursBehind(value)
 	windows := []*mygo.Window{a.panel, a.settingsWin, a.workspaceWin}
 	for _, sess := range a.pluginWins {
 		if sess.win != nil {
@@ -1058,18 +1067,23 @@ func (a *App) applyBackdrop(value settings.ThemeSettings) {
 		}
 	}
 	for _, win := range windows {
-		if win == nil {
-			continue
-		}
-		if blur {
-			win.SetVibrancy(mygo.VibrancyNone)
-		}
-		if err := glass.SetBlur(win.NativeHandle(), blur); err != nil {
-			log.Printf("theme: %v", err)
-		}
-		if !blur {
-			win.SetVibrancy(backdropMaterial(value))
-		}
+		a.applyWindowBackdrop(win, value)
+	}
+}
+
+func (a *App) applyWindowBackdrop(win *mygo.Window, value settings.ThemeSettings) {
+	if win == nil {
+		return
+	}
+	blur := blursBehind(value)
+	if blur {
+		win.SetVibrancy(mygo.VibrancyNone)
+	}
+	if err := glass.SetBlur(win.NativeHandle(), blur); err != nil {
+		log.Printf("theme: %v", err)
+	}
+	if !blur {
+		win.SetVibrancy(backdropMaterial(value))
 	}
 }
 
@@ -1412,7 +1426,7 @@ func (a *App) openSettings() {
 			log.Printf("settings icon: %v", err)
 		}
 	}
-	a.applyBackdrop(a.displayTheme())
+	a.applyWindowBackdrop(a.settingsWin, a.displayTheme())
 	a.settingsWin.Show()
 }
 

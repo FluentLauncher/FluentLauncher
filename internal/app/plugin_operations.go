@@ -127,10 +127,7 @@ func (a *App) useMarketPlugin(itemID string) {
 			return
 		}
 		if a.panel != nil {
-			a.show()
-			a.query = query
-			a.updateResults()
-			a.input.Focus()
+			a.showWithQuery(query)
 		}
 		return
 	}

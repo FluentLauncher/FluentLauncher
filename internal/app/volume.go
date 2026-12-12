@@ -43,6 +43,13 @@ func volumeIconFor(percent int, muted bool) *ui.SVG {
 	}
 }
 
+func (a *App) ensureVolumeOverlay() {
+	if a.volumeWin != nil {
+		return
+	}
+	a.createVolumeOverlay()
+}
+
 func (a *App) createVolumeOverlay() {
 	a.volumeWin = mygo.NewWindow(mygo.WindowOptions{
 		Hidden:        true,
@@ -152,18 +159,29 @@ func (a *App) applyVolumeSettings() {
 		return
 	}
 	a.volume = controller
-	if state, err := volume.Get(); err == nil {
-		a.volumePct, a.volumeMuted = state.Percent, state.Muted
-	}
+	go func() {
+		if state, err := volume.Get(); err == nil {
+			if a.panel != nil {
+				a.panel.Update(func() {
+					a.volumePct, a.volumeMuted = state.Percent, state.Muted
+				})
+			}
+		}
+	}()
 }
 
 func (a *App) onVolumeChange(state volume.State) {
-	if a.volumeWin == nil {
+	target := a.volumeWin
+	if target == nil {
+		target = a.panel
+	}
+	if target == nil {
 		return
 	}
 	// Runs on the hook's worker goroutine; the timer and the pin flag are
 	// UI-thread state, so they move inside the window's update.
-	a.volumeWin.Update(func() {
+	target.Update(func() {
+		a.ensureVolumeOverlay()
 		a.volumePct, a.volumeMuted = state.Percent, state.Muted
 		a.showVolumeOverlay()
 		a.armVolumeHide()
@@ -193,6 +211,7 @@ func (a *App) armVolumeHide() {
 // showVolumeOverlay puts the overlay near the bottom of the display the
 // pointer is on, centered, and shows it without taking the focus.
 func (a *App) showVolumeOverlay() {
+	a.ensureVolumeOverlay()
 	if a.volumeWin == nil {
 		return
 	}

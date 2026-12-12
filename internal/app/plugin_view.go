@@ -338,7 +338,7 @@ func (a *App) attachDetachedWindow(sess *pluginViewSession) {
 			go a.plugins.CloseView(context.Background(), sess.pluginID, sess.id)
 		}
 	})
-	a.applyBackdrop(a.displayTheme())
+	a.applyWindowBackdrop(win, a.displayTheme())
 	win.Show()
 	win.Focus()
 }

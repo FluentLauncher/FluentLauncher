@@ -171,10 +171,7 @@ func (a *App) runPluginCommand(command shortcutCommand) {
 		return
 	}
 	if command.PluginCommand.Activation == "showQuery" {
-		a.show()
-		a.query = command.PluginCommand.Query
-		a.updateResults()
-		a.input.Focus()
+		a.showWithQuery(command.PluginCommand.Query)
 		return
 	}
 	if a.pluginCommandBusy == nil {

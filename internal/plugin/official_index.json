@@ -32,21 +32,21 @@
       "zh-Hant": "開發工具"
     },
     "summary": {
-      "zh-Hans": "离线文本工具：时间戳与时区、UUID、JSON 校验与格式化、Base64 与 URL 编解码、正则匹配、摘要。",
-      "en": "Offline text tools: timestamps and time zones, UUIDs, JSON validation and formatting, Base64 and URL codecs, regex matching, digests.",
-      "zh-Hant": "離線文字工具：時間戳與時區、UUID、JSON 驗證與格式化、Base64 與 URL 編解碼、正則匹配、摘要。"
+      "zh-Hans": "离线文本工具：JSON 校验与格式化、Base64 与 URL 编解码、正则匹配、摘要、颜色格式转换。",
+      "en": "Offline text tools: JSON validation and formatting, Base64 and URL codecs, regex matching, digests, color notations.",
+      "zh-Hant": "離線文字工具：JSON 驗證與格式化、Base64 與 URL 編解碼、正則匹配、摘要、顏色格式轉換。"
     },
     "author": "FluentLauncher",
     "homepage": "https://github.com/FluentLauncher/FluentLauncher-plugins",
     "description": {
-      "zh-Hans": "离线文本工具：时间戳与时区、UUID、JSON 校验与格式化、Base64 与 URL 编解码、正则匹配、摘要。",
-      "en": "Offline text tools: timestamps and time zones, UUIDs, JSON validation and formatting, Base64 and URL codecs, regex matching, digests.",
-      "zh-Hant": "離線文字工具：時間戳與時區、UUID、JSON 驗證與格式化、Base64 與 URL 編解碼、正則匹配、摘要。"
+      "zh-Hans": "离线文本工具：JSON 校验与格式化、Base64 与 URL 编解码、正则匹配、摘要、颜色格式转换。",
+      "en": "Offline text tools: JSON validation and formatting, Base64 and URL codecs, regex matching, digests, color notations.",
+      "zh-Hant": "離線文字工具：JSON 驗證與格式化、Base64 與 URL 編解碼、正則匹配、摘要、顏色格式轉換。"
     },
     "usage": {
-      "zh-Hans": "输入 json 加文本进行格式化；hash abc 生成摘要；uuid 生成标识符。",
-      "en": "Use json with text to format JSON, hash abc to create digests, or uuid to generate an identifier.",
-      "zh-Hant": "輸入 json 加文字進行格式化；hash abc 產生摘要；uuid 產生識別碼。"
+      "zh-Hans": "输入 json 加文本进行格式化；hash abc 生成摘要；color #36a 转换颜色格式。",
+      "en": "Use json with text to format JSON, hash abc to create digests, or color #36a to convert a color.",
+      "zh-Hant": "輸入 json 加文字進行格式化；hash abc 產生摘要；color #36a 轉換顏色格式。"
     }
   },
   {
@@ -82,21 +82,71 @@
       "zh-Hant": "截圖與貼圖"
     },
     "summary": {
-      "zh-Hans": "截图标注与长截图：用户滚动，细线实时预览、底部操作、持续选区框与自动拼接；主题菜单、像素放大镜、原地贴图。不上传、不留历史。",
-      "en": "Annotate and stitch as you scroll, with a minimal live preview, bottom controls and a persistent selection outline. Includes themed menus, a pixel magnifier and pinned images. No uploads or history.",
-      "zh-Hant": "截圖標註與長截圖：使用者捲動，細線即時預覽、底部操作、持續選區框與自動拼接；主題選單、像素放大鏡、原地貼圖。不上傳、不留歷史。"
+      "zh-Hans": "截图标注（含荧光笔与高斯模糊）、离线 OCR 编辑与一键翻译、长截图拼接、MP4/GIF 录制与原地贴图；支持自定义保存路径/模板与 PNG/JPEG 格式。",
+      "en": "Annotate (with highlighter & Gaussian blur), offline OCR with editable copy/translate view, stitched scrolling, MP4/GIF recording, custom save path/format, and on-screen pinning.",
+      "zh-Hant": "截圖標註（含螢光筆與高斯模糊）、離線 OCR 編輯與一鍵翻譯、長截圖拼接、MP4/GIF 錄製與原地貼圖；支援自訂儲存路徑/範本與 PNG/JPEG 格式。"
     },
     "author": "FluentLauncher",
     "homepage": "https://github.com/FluentLauncher/FluentLauncher-plugins",
     "description": {
-      "zh-Hans": "截图标注与长截图：用户滚动，细线实时预览、底部操作、持续选区框与自动拼接；主题菜单、像素放大镜、原地贴图。不上传、不留历史。",
-      "en": "Annotate and stitch as you scroll, with a minimal live preview, bottom controls and a persistent selection outline. Includes themed menus, a pixel magnifier and pinned images. No uploads or history.",
-      "zh-Hant": "截圖標註與長截圖：使用者捲動，細線即時預覽、底部操作、持續選區框與自動拼接；主題選單、像素放大鏡、原地貼圖。不上傳、不留歷史。"
+      "zh-Hans": "截图标注（含荧光笔与高斯模糊）、离线 OCR 识别与结果编辑/一键翻译、长截图拼接、MP4（含声音）/ GIF 录制、像素放大镜、原地贴图与中英繁三语界面；支持自定义保存目录、文件名模板与 PNG/JPEG 格式。仅主动捕获，不上传、不留历史。",
+      "en": "Region capture with highlighter & Gaussian blur annotations, offline Windows OCR with editable result & one-click translation, manual-scroll stitching, MP4 (with audio) / GIF recording, custom save folder/template & PNG/JPEG export, pixel magnifier, themed menus, and on-screen pinning. No uploads or history.",
+      "zh-Hant": "截圖標註（含螢光筆與高斯模糊）、離線 OCR 辨識與結果編輯/一鍵翻譯、長截圖拼接、MP4（含聲音）/ GIF 錄製、像素放大鏡、原地貼圖與中英繁三語介面；支援自訂儲存目錄、檔名範本與 PNG/JPEG 格式。僅主動擷取，不上傳、不留歷史。"
     },
     "usage": {
-      "zh-Hans": "输入 截图 选择截图方式；在快捷键页启用区域截图或贴图命令。长截图由你滚动，插件自动拼接。",
-      "en": "Type screenshot to choose a capture mode, or enable capture and pin commands in Shortcuts. Scroll manually for stitched captures.",
-      "zh-Hant": "輸入 截圖 選擇擷取方式；在快捷鍵頁啟用區域截圖或貼圖命令。長截圖由你捲動，外掛程式自動拼接。"
+      "zh-Hans": "输入 截图 选择截图方式；工具条支持荧光笔(H)、高斯模糊(U)及 OCR(O) 识别后编辑复制或一键翻译。在设置中可自定义保存路径、文件名模板、PNG/JPEG 格式及 OCR 识别语言。",
+      "en": "Type screenshot to pick a capture mode; use highlighter (H), Gaussian blur (U), or OCR (O) to edit, copy, or translate text. Customize save directories, filename templates, PNG/JPEG format, and OCR language in Settings.",
+      "zh-Hant": "輸入 截圖 選擇擷取方式；工具列支援螢光筆(H)、高斯模糊(U)及 OCR(O) 辨識後編輯複製或一鍵翻譯。在設定中可自訂儲存路徑、檔名範本、PNG/JPEG 格式與 OCR 辨識語言。"
+    }
+  },
+  {
+    "id": "official.english",
+    "name": {
+      "zh-Hans": "英语查词与生词本",
+      "en": "English Dictionary & Vocab",
+      "zh-Hant": "英語查詞與生詞本"
+    },
+    "summary": {
+      "zh-Hans": "离线极速查词、桌面屏幕划词悬浮翻译、多语种互译与对比、百炼/ElevenLabs/MiniMax/OpenAI 多引擎 AI 语音、生词本 CSV/TXT 导入与 SM-2 复习。",
+      "en": "Fast offline dictionary, desktop screen-selection popup translation, 9-language translation, Bailian/ElevenLabs/MiniMax/OpenAI AI TTS, vocab CSV/TXT import, and SM-2 review.",
+      "zh-Hant": "離線極速查詞、桌面螢幕劃詞懸浮翻譯、多語種互譯與對比、百煉/ElevenLabs/MiniMax/OpenAI 多引擎 AI 語音、生詞本匯入與 SM-2 複習。"
+    },
+    "author": "FluentLauncher",
+    "homepage": "https://github.com/FluentLauncher/FluentLauncher-plugins",
+    "description": {
+      "zh-Hans": "内置 80,000 词精简高频离线词库，支持桌面任意应用屏幕划词悬浮图标与即时翻译卡片、9 语种在线互译与双引擎对比、阿里云百炼 (Qwen-TTS) / ElevenLabs / MiniMax / OpenAI 兼容 / Azure Neural / FishAudio 多引擎语音朗读与一键预设、DPAPI 加密密钥存储、按需 AI 助记润色、CSV/TXT 生词导入与 SM-2 闪卡/拼写复习。",
+      "en": "Bundled 80,000-word offline dictionary with desktop screen-selection floating badge & instant translation popup, 9-language translation & comparison, Alibaba Bailian (Qwen-TTS) / ElevenLabs / MiniMax / OpenAI-compatible / Azure Neural / FishAudio TTS with one-click presets, DPAPI-encrypted API key storage, AI etymology & polish, CSV/TXT vocab import, and SM-2 flashcard/spelling review.",
+      "zh-Hant": "內建 80,000 詞離線詞庫，支援桌面螢幕劃詞懸浮翻譯卡片、9 語種互譯與對比、阿里雲百煉 (Qwen-TTS) / ElevenLabs / MiniMax / OpenAI 相容 / Azure / FishAudio 多引擎 AI 語音與一鍵預設、DPAPI 加密金鑰、CSV/TXT 生詞匯入與 SM-2 閃卡複習。"
+    },
+    "usage": {
+      "zh-Hans": "在桌面任意窗口拖选或双击文本点击悬浮「译」图标即可划词翻译；输入 en 查词或复习，输入 fy 或 fy >ja 翻译；在设置页可一键套用百炼/OpenAI 等语音与 AI 预设并导入生词本。",
+      "en": "Select or double-click text anywhere on desktop and click the floating translate badge; type en for dictionary/review or fy / fy >ja for translation; apply one-click Bailian/OpenAI TTS & AI presets or import CSV/TXT vocab in Settings.",
+      "zh-Hant": "在桌面任意視窗選取文字點擊懸浮「譯」圖示即可劃詞翻譯；輸入 en 查詞或複習，輸入 fy 翻譯；在設定頁可一鍵套用百煉/OpenAI 等語音與 AI 預設並匯入生詞。"
+    }
+  },
+  {
+    "id": "official.monitor",
+    "name": {
+      "zh-Hans": "桌面监控",
+      "en": "System Monitor",
+      "zh-Hant": "桌面監控"
+    },
+    "summary": {
+      "zh-Hans": "轻量原生系统监控：CPU、内存、多 GPU 温度功耗、实时与今日累计流量、磁盘与电池；支持透明悬浮窗与 Win11 任务栏内嵌。",
+      "en": "Lightweight native Windows 11 monitor for CPU, RAM, multi-GPU temp/power, live & daily traffic, disk I/O, and battery with floating translucent overlay and taskbar embedding.",
+      "zh-Hant": "輕量原生系統監控：CPU、記憶體、多 GPU 溫度功耗、即時與今日累計流量、磁碟與電池；支援透明懸浮窗與 Win11 工作列內嵌。"
+    },
+    "author": "FluentLauncher",
+    "homepage": "https://github.com/FluentLauncher/FluentLauncher-plugins",
+    "description": {
+      "zh-Hans": "原生 Windows 11 桌面与任务栏系统监控插件：实时采集 CPU 占用与频率（内嵌官方 WHQL 签名 PawnIO 驱动，支持一键安装开启 CPU 封装温度与功耗监测）、物理/提交内存、多 GPU 占用/显存（免驱读取 N 卡温度功耗风扇）、实时上下行网速与今日累计流量、磁盘读写/空间与电池状态；所有进度条随负载与电量三色渐变。悬浮窗跟随启动器亚克力主题并支持现代卡片、极简胶囊、60 秒折线仪表三种风格切换，支持锁定、鼠标穿透、全屏自动隐藏、任务栏内嵌及原生详细监控面板。",
+      "en": "Native Windows 11 desktop and taskbar monitor plugin: tracks CPU load, clock, and package temp/power (with bundled official WHQL-signed PawnIO one-click installer), RAM/commit, multi-GPU usage/VRAM (driverless NVIDIA temp/power/fan), live & daily cumulative traffic, disk I/O & space, and battery status with 3-tier traffic-light bars. Features theme-synced translucent floating overlay (card, compact pill, and 60s sparkline modes), click-through lock, fullscreen auto-hide, Win11 taskbar embedding, and native dashboard view.",
+      "zh-Hant": "原生 Windows 11 桌面與工作列系統監控外掛：即時監測 CPU（內嵌官方簽名 PawnIO 驅動支援一鍵安裝讀取封裝溫度與功耗）、記憶體、多 GPU、即時與今日累計流量、磁碟讀寫與電池，進度條隨負載與電量三色變化。懸浮窗跟隨主題材質並可切換卡片/膠囊/折線圖三種風格，支援滑鼠穿透、全螢幕自動隱藏、工作列內嵌與原生詳細面板。"
+    },
+    "usage": {
+      "zh-Hans": "启用后随启动器自动常驻，或输入 mon / 监控 打开实时概览与详细面板；右键悬浮窗或任务栏监控可切换风格、锁定位置、开启鼠标穿透或内嵌任务栏。",
+      "en": "Starts automatically with FluentLauncher when enabled, or type mon to view live stats and open the dashboard. Right-click the floating or taskbar widget to switch styles, lock position, toggle click-through, or embed into the taskbar.",
+      "zh-Hant": "啟用後隨啟動器自動常駐，或輸入 mon / 監控 開啟即時概覽與詳細面板；右鍵懸浮窗或工作列監控可切換風格、鎖定位置、開啟滑鼠穿透或內嵌工作列。"
     }
   }
 ]

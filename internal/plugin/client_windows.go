@@ -184,7 +184,7 @@ func (c *Client) Query(ctx context.Context, query protocol.Query, timeout time.D
 	raw, err := c.requestLocked(ctx, "query", reqQuery, query, timeout)
 	if err != nil {
 		c.fail(err, ctx)
-		if ctx.Err() == nil {
+		if shouldResetPeer(ctx, err) {
 			c.stopLocked()
 		}
 		return protocol.QueryResult{}, err
@@ -216,7 +216,7 @@ func (c *Client) Execute(ctx context.Context, request protocol.ExecuteRequest, t
 	}
 	if _, err := c.requestPeer(ctx, peer, "execute", reqExecute, request, timeout); err != nil {
 		c.fail(err, ctx)
-		if ctx.Err() == nil {
+		if shouldResetPeer(ctx, err) {
 			c.stopPeer(peer)
 		}
 		return err
@@ -247,7 +247,7 @@ func (c *Client) ExecuteCommand(ctx context.Context, commandID string, timeout t
 	_, err = c.requestPeer(ctx, peer, "executeCommand", reqExecute, protocol.ExecuteCommandRequest{CommandID: commandID}, timeout)
 	if err != nil {
 		c.fail(err, ctx)
-		if ctx.Err() == nil {
+		if shouldResetPeer(ctx, err) {
 			c.stopPeer(peer)
 		}
 		return err
@@ -346,6 +346,16 @@ func (c *Client) Start(ctx context.Context) error {
 	c.stats.Error = ""
 	c.statsMu.Unlock()
 	return nil
+}
+
+// NotifyLocale informs a running plugin that the launcher UI language changed.
+// It never starts a stopped process and is ignored by plugins without the "locale" capability.
+func (c *Client) NotifyLocale(ctx context.Context, locale string) {
+	peer := c.peer.Load()
+	if peer == nil || !c.hasCapability("locale") {
+		return
+	}
+	_, _ = c.requestPeer(ctx, peer, "localeChanged", reqExecute, map[string]string{"locale": locale}, 2*time.Second)
 }
 
 // HasActivity never starts a process. Older plugins retain the original idle
@@ -521,6 +531,17 @@ var (
 		cancel:  func() string { return locales.PluginInitializeCanceled() },
 	}
 )
+
+// shouldResetPeer reports whether a failed RPC should tear down the plugin
+// process. Normal JSON-RPC application errors (*rpc.Error) come from a healthy
+// plugin process and must not kill it.
+func shouldResetPeer(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	var rpcErr *rpc.Error
+	return !errors.As(err, &rpcErr)
+}
 
 // requestPeer invokes method on peer without holding opGate; unrecoverable
 // transport/timeout failures tear down that specific peer under opGate.

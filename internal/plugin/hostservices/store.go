@@ -12,7 +12,7 @@ import (
 	"fluentlauncher/internal/plugin/protocol"
 )
 
-var Names = []string{"ui.notify", "launcher.show", "launcher.hide", "clipboard.readText", "clipboard.writeText", "context.selection", "dialogs.open", "dialogs.save", "settings.get", "settings.set", "context.get", "shell.open", "shell.reveal", "view.open", "view.update", "view.close"}
+var Names = []string{"ui.notify", "launcher.show", "launcher.hide", "clipboard.readText", "clipboard.writeText", "context.selection", "dialogs.open", "dialogs.save", "settings.get", "settings.set", "secrets.get", "secrets.set", "secrets.delete", "context.get", "shell.open", "shell.reveal", "view.open", "view.update", "view.close"}
 
 func Version(name string) int {
 	for _, method := range Names {
@@ -84,29 +84,40 @@ func (s *Store) Set(manifest protocol.Manifest, key string, value json.RawMessag
 // SetIf lets a debounced editor discard obsolete writes after acquiring the
 // storage lock, so a slow older edit cannot overwrite a newer value.
 func (s *Store) SetIf(manifest protocol.Manifest, key string, value json.RawMessage, current func() bool) error {
+	return s.SetManyIf(manifest, map[string]json.RawMessage{key: value}, current)
+}
+
+// SetManyIf validates every key/value pair upfront and persists all updates in
+// one atomic write, avoiding partial writes and repeated file replacements.
+func (s *Store) SetManyIf(manifest protocol.Manifest, updates map[string]json.RawMessage, current func() bool) error {
+	if len(updates) == 0 {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if current != nil && !current() {
 		return nil
 	}
-	found := false
+	defs := make(map[string]protocol.SettingDefinition, len(manifest.Settings))
 	for _, setting := range manifest.Settings {
-		if setting.ID == key {
-			found = true
-			if err := setting.ValidateValue(value); err != nil {
-				return err
-			}
-			break
-		}
+		defs[setting.ID] = setting
 	}
-	if !found {
-		return errors.New("unknown plugin setting")
+	for key, value := range updates {
+		def, ok := defs[key]
+		if !ok {
+			return errors.New("unknown plugin setting")
+		}
+		if err := def.ValidateValue(value); err != nil {
+			return err
+		}
 	}
 	values, err := s.get(manifest)
 	if err != nil {
 		return err
 	}
-	values[key] = value
+	for key, value := range updates {
+		values[key] = value
+	}
 	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
 		return err
@@ -121,6 +132,9 @@ func (s *Store) SetIf(manifest protocol.Manifest, key string, value json.RawMess
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
 	closeErr := f.Close()
 	if err != nil {
 		return err
@@ -131,5 +145,5 @@ func (s *Store) SetIf(manifest protocol.Manifest, key string, value json.RawMess
 	if current != nil && !current() {
 		return nil
 	}
-	return os.Rename(f.Name(), filepath.Join(directory, "config.json"))
+	return replaceFile(f.Name(), filepath.Join(directory, "config.json"))
 }

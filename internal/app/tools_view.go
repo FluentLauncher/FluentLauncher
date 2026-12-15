@@ -187,6 +187,7 @@ func (a *App) everythingCard(c *ui.Context) {
 		})
 		ui.Row(c).Gap(c.Theme().Spacing).Children(func() {
 			if compactButton(c, locales.EverythingChoose()).Disabled(a.everythingBusy).Clicked() {
+				a.everythingBusy = true
 				go a.chooseEverything()
 			}
 			if a.everything != nil {
@@ -227,6 +228,7 @@ func (a *App) everythingCard(c *ui.Context) {
 }
 
 func (a *App) chooseEverything() {
+	defer a.publishUpdate(func() { a.everythingBusy = false })
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.EverythingChoose(),
 		Filters: []mygo.FileFilter{{Name: "Everything.exe", Extensions: []string{"exe"}}}})
 	a.publishUpdate(func() {

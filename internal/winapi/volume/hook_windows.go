@@ -3,7 +3,6 @@
 package volume
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -25,6 +24,11 @@ const (
 	monitorAll     = 0
 	monitorNearest = 2
 	dpiEffective   = 0
+
+	// QUERY_USER_NOTIFICATION_STATE values for fullscreen apps/games.
+	qunsBusy                = 2
+	qunsRunningD3DFullscreen = 3
+	qunsPresentationMode    = 4
 )
 
 // Edges selects the screen edges that take the wheel. Bottom is the
@@ -68,19 +72,21 @@ var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	shcore   = windows.NewLazySystemDLL("shcore.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
 
-	procSetWindowsHookExW   = user32.NewProc("SetWindowsHookExW")
-	procCallNextHookEx      = user32.NewProc("CallNextHookEx")
-	procUnhookWindowsHookEx = user32.NewProc("UnhookWindowsHookEx")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
-	procMonitorFromPoint    = user32.NewProc("MonitorFromPoint")
-	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
-	procPostThreadMessageW  = user32.NewProc("PostThreadMessageW")
-	procGetCurrentThreadId  = kernel32.NewProc("GetCurrentThreadId")
-	procGetDpiForMonitor    = shcore.NewProc("GetDpiForMonitor")
+	procSetWindowsHookExW           = user32.NewProc("SetWindowsHookExW")
+	procCallNextHookEx              = user32.NewProc("CallNextHookEx")
+	procUnhookWindowsHookEx         = user32.NewProc("UnhookWindowsHookEx")
+	procGetMessageW                 = user32.NewProc("GetMessageW")
+	procTranslateMessage            = user32.NewProc("TranslateMessage")
+	procDispatchMessageW            = user32.NewProc("DispatchMessageW")
+	procEnumDisplayMonitors         = user32.NewProc("EnumDisplayMonitors")
+	procMonitorFromPoint            = user32.NewProc("MonitorFromPoint")
+	procGetMonitorInfoW             = user32.NewProc("GetMonitorInfoW")
+	procPostThreadMessageW          = user32.NewProc("PostThreadMessageW")
+	procGetCurrentThreadId          = kernel32.NewProc("GetCurrentThreadId")
+	procGetDpiForMonitor            = shcore.NewProc("GetDpiForMonitor")
+	procSHQueryUserNotificationState = shell32.NewProc("SHQueryUserNotificationState")
 
 	hookDebug        = os.Getenv("FL_SPIKE_HOOK_DEBUG") == "1"
 	activeController atomic.Pointer[Controller]
@@ -236,7 +242,7 @@ func (c *Controller) hookProc(nCode int32, wParam uintptr, lParam unsafe.Pointer
 	}
 	ms := (*msllhookstruct)(lParam)
 	delta := int16(ms.MouseData >> 16)
-	hit := delta != 0 && c.hit(ms.Pt)
+	hit := delta != 0 && c.hit(ms.Pt) && !isFullscreenApp()
 	if hookDebug {
 		log.Printf("hook wheel at %d,%d delta=%d hit=%v", ms.Pt.X, ms.Pt.Y, delta, hit)
 	}
@@ -348,5 +354,11 @@ func getCurrentThreadID() uint32 {
 	return uint32(r)
 }
 
-// ErrUnsupported reports an unavailable screen edge configuration.
-var ErrUnsupported = errors.New("volume wheel: no edge selected")
+func isFullscreenApp() bool {
+	var state uint32
+	hr, _, _ := procSHQueryUserNotificationState.Call(uintptr(unsafe.Pointer(&state)))
+	if hr != 0 {
+		return false
+	}
+	return state == qunsBusy || state == qunsRunningD3DFullscreen || state == qunsPresentationMode
+}

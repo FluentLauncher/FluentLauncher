@@ -3520,5 +3520,178 @@
   "marketServiceShell": "打开链接或文件位置",
   "@marketServiceShell": {
     "description": "Plugin marketplace host service description."
+  },
+  "marketServiceSelection": "读取前台选区文本",
+  "@marketServiceSelection": {
+    "description": "Plugin marketplace host service description."
+  },
+  "marketServiceView": "声明式视图",
+  "@marketServiceView": {
+    "description": "Plugin marketplace host service description."
+  },
+  "marketPermissions": "权限声明",
+  "@marketPermissions": {
+    "description": "Plugin marketplace permissions section."
+  },
+  "pluginViewPin": "置顶",
+  "@pluginViewPin": {
+    "description": "Plugin detached window pin button."
+  },
+  "pluginViewPinned": "已置顶",
+  "@pluginViewPinned": {
+    "description": "Plugin detached window pinned state."
+  },
+  "pluginViewPinTooltip": "窗口置顶（切换总在最前）",
+  "@pluginViewPinTooltip": {
+    "description": "Plugin detached window pin button tooltip."
+  },
+  "pluginViewBackSearch": "返回搜索",
+  "@pluginViewBackSearch": {
+    "description": "Plugin panel view back to search button."
+  },
+  "pluginViewBack": "返回",
+  "@pluginViewBack": {
+    "description": "Plugin view back button."
+  },
+  "pluginViewDetach": "独立窗口",
+  "@pluginViewDetach": {
+    "description": "Plugin view detach into floating window button."
+  },
+  "pluginViewDetachTooltip": "弹出为独立窗口（可置顶、失焦不隐藏）",
+  "@pluginViewDetachTooltip": {
+    "description": "Plugin view detach button tooltip."
+  },
+  "pluginViewEmptyItems": "暂无条目",
+  "@pluginViewEmptyItems": {
+    "description": "Plugin view empty list placeholder."
+  },
+  "pluginViewLoading": "正在加载…",
+  "@pluginViewLoading": {
+    "description": "Plugin view generic loading indicator."
+  },
+  "pluginViewLoadingContent": "正在加载内容…",
+  "@pluginViewLoadingContent": {
+    "description": "Plugin view content loading indicator."
+  },
+  "pluginViewLoadingNetwork": "正在联网加载…",
+  "@pluginViewLoadingNetwork": {
+    "description": "Plugin view network loading indicator."
+  },
+  "pluginViewSubmit": "提交",
+  "@pluginViewSubmit": {
+    "description": "Plugin view input submit button."
+  },
+  "settingsPresetCard": "主题预设",
+  "@settingsPresetCard": {
+    "description": "Appearance page: preset card title."
+  },
+  "settingsPresetLight": "浅色预设",
+  "@settingsPresetLight": {
+    "description": "Appearance page: apply light preset button."
+  },
+  "settingsPresetDark": "深色预设",
+  "@settingsPresetDark": {
+    "description": "Appearance page: apply dark preset button."
+  },
+  "settingsPresetCompact": "紧凑预设",
+  "@settingsPresetCompact": {
+    "description": "Appearance page: apply compact preset button."
+  },
+  "settingsCatalogCard": "应用来源",
+  "@settingsCatalogCard": {
+    "description": "Files or General page: application catalog sources card."
+  },
+  "settingsCatalogStoreApps": "包含 Microsoft Store 应用",
+  "@settingsCatalogStoreApps": {
+    "description": "Application sources: include Store/MSIX apps toggle."
+  },
+  "settingsCatalogStoreAppsHint": "列出通过 Microsoft Store 或 MSIX 安装的打包应用。",
+  "@settingsCatalogStoreAppsHint": {
+    "description": "Application sources: hint for Store apps toggle."
+  },
+  "settingsCatalogPath": "包含 PATH 中的程序",
+  "@settingsCatalogPath": {
+    "description": "Application sources: include PATH executables toggle."
+  },
+  "settingsCatalogPathHint": "扫描系统与用户 PATH 目录中的可执行程序。",
+  "@settingsCatalogPathHint": {
+    "description": "Application sources: hint for PATH toggle."
+  },
+  "settingsCatalogPortable": "便携应用目录",
+  "@settingsCatalogPortable": {
+    "description": "Application sources: portable directories label."
+  },
+  "settingsCatalogPortableHint": "每行一个目录，递归扫描其中的可执行程序与快捷方式。",
+  "@settingsCatalogPortableHint": {
+    "description": "Application sources: portable directories hint."
+  },
+  "settingsFilesAddFolder": "添加目录",
+  "@settingsFilesAddFolder": {
+    "description": "Files page: browse and append a folder button."
+  },
+  "settingsFilesRebuilding": "正在重建索引…",
+  "@settingsFilesRebuilding": {
+    "description": "Files page: rebuild in progress label."
+  },
+  "settingsFilesRebuilt": "本地文件索引已更新",
+  "@settingsFilesRebuilt": {
+    "description": "Files page: rebuild complete notice."
+  },
+  "settingsFilesIndexedCount": "已索引条目：{count, number, ::group-off}",
+  "@settingsFilesIndexedCount": {
+    "description": "Files page: current indexed local file count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsItemsWorkingDir": "工作目录",
+  "@settingsItemsWorkingDir": {
+    "description": "Custom launch items: working directory placeholder."
+  },
+  "settingsItemsAliases": "别名（分号分隔）",
+  "@settingsItemsAliases": {
+    "description": "Custom launch items: aliases placeholder."
+  },
+  "settingsItemsAdmin": "管理员",
+  "@settingsItemsAdmin": {
+    "description": "Custom launch items: run as administrator checkbox."
+  },
+  "settingsItemsEmpty": "尚未添加自定义启动项。",
+  "@settingsItemsEmpty": {
+    "description": "Custom launch items: empty list notice."
+  },
+  "settingsSitesEmpty": "尚未添加自定义网页搜索站点。",
+  "@settingsSitesEmpty": {
+    "description": "Web search sites: empty list notice."
+  },
+  "settingsWorkspacesEmpty": "尚未创建工作区。点击下方添加后可勾选要批量启动的项目。",
+  "@settingsWorkspacesEmpty": {
+    "description": "Workspaces: empty list notice."
+  },
+  "settingsWorkspacesNoItems": "请先在上方添加自定义启动项，再勾选加入工作区。",
+  "@settingsWorkspacesNoItems": {
+    "description": "Workspaces: notice when no custom launch items exist."
+  },
+  "settingsConfirmAgain": "再次点击确认",
+  "@settingsConfirmAgain": {
+    "description": "Settings: second-click confirmation label for destructive actions."
+  },
+  "shortcutsResetAll": "恢复全部默认",
+  "@shortcutsResetAll": {
+    "description": "Shortcuts page: reset all shortcuts to defaults button."
+  },
+  "commonCopyAll": "复制全文",
+  "@commonCopyAll": {
+    "description": "Read-only preview prompt: copy all text button."
+  },
+  "windowMinimize": "最小化",
+  "@windowMinimize": {
+    "description": "Custom title bar minimize button accessibility label."
+  },
+  "windowClose": "关闭",
+  "@windowClose": {
+    "description": "Custom title bar close button accessibility label."
   }
 }

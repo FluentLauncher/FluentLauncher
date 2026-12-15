@@ -187,7 +187,10 @@ func (a *App) pluginSettingCard(c *ui.Context, manifest protocol.Manifest, defin
 				ui.Text(c, definition.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
 				switch definition.Type {
 				case "choice":
-					ui.Select(c, &value.text, definition.Options).Label(definition.Title).OnChange(changed)
+					a.themedSelectInline(c, "ps-sel:"+manifest.ID+":"+definition.ID, definition.Title, definition.Options, value.text, 165, false, func(chosen string) {
+						value.text = chosen
+						changed()
+					})
 				case "number":
 					minV, maxV := -1e9, 1e9
 					if definition.Min != nil {

@@ -102,3 +102,11 @@ SDK 可选 `SettingsHandler.SettingsChanged(context.Context) error`，初始化�
 Manifest 可选声明 `"backgroundStartup": true`：当插件已启用且未暂停时，宿主在启动完成或更新替换后异步拉起该插件并完成 `initialize`、`configureHost` 与 `setTheme` 握手；此后仍受 `ActivityHandler` 空闲回收和 `MaxActiveProcesses`（默认 5）预算约束，禁用或退出时统一清理。
 
 官方 echo 插件演示查询中读取配置、结果动作发送宿主通知；旧宿主仍返回普通回显和复制结果。新 SDK 接口需在发布新的 SDK 标签后供第三方引用，已发布的旧 SDK 标签不包含这些类型。
+
+## 后续扩展能力
+
+- **批量原子配置写入与静默模式**：`settings.set` 传入 `values` 时先校验全部字段再一次原子替换 `config.json`；可选传 `"silent": true` 跳过向当前插件回推 `settingsChanged`。
+- **DPAPI 加密密钥存储**：新增 `secrets.get` / `secrets.set` / `secrets.delete`，使用 Windows DPAPI 按当前登录用户加密存于 `plugin-data/<id>/secrets.bin`；配合声明式视图控件 `secret`（密码脱敏输入）避免 API Key 明文暴露。
+- **动态语言变更广播**：实现 `locale` 能力的运行中插件会在启动器切换界面语言时收到 `localeChanged`（`{"locale": "..."}`），无需重启进程。
+- **进程预算 LRU 淘汰**：达到 `MaxActiveProcesses` 上限时优先自动回收最久未使用的空闲非活跃会话（`busy == 0` 且无打开视图，优先保留 `backgroundStartup` 常驻插件）；仅在全部会话繁忙时返回上限错误。
+

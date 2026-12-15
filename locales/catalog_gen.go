@@ -10919,3 +10919,593 @@ func MarketServiceShell() string { return In(i18n.Locale()).MarketServiceShell()
 func (msgs Messages) MarketServiceShell() string {
 	return Catalog.Format(msgs.locale, "marketServiceShell", nil)
 }
+
+// MarketServiceSelection says "读取前台选区文本"
+// in the language the app shows.
+//
+// Plugin marketplace host service description.
+func MarketServiceSelection() string { return In(i18n.Locale()).MarketServiceSelection() }
+
+// MarketServiceSelection says "读取前台选区文本"
+// in the language of msgs.
+//
+// Plugin marketplace host service description.
+func (msgs Messages) MarketServiceSelection() string {
+	return Catalog.Format(msgs.locale, "marketServiceSelection", nil)
+}
+
+// MarketServiceView says "声明式视图"
+// in the language the app shows.
+//
+// Plugin marketplace host service description.
+func MarketServiceView() string { return In(i18n.Locale()).MarketServiceView() }
+
+// MarketServiceView says "声明式视图"
+// in the language of msgs.
+//
+// Plugin marketplace host service description.
+func (msgs Messages) MarketServiceView() string {
+	return Catalog.Format(msgs.locale, "marketServiceView", nil)
+}
+
+// MarketPermissions says "权限声明"
+// in the language the app shows.
+//
+// Plugin marketplace permissions section.
+func MarketPermissions() string { return In(i18n.Locale()).MarketPermissions() }
+
+// MarketPermissions says "权限声明"
+// in the language of msgs.
+//
+// Plugin marketplace permissions section.
+func (msgs Messages) MarketPermissions() string {
+	return Catalog.Format(msgs.locale, "marketPermissions", nil)
+}
+
+// PluginViewPin says "置顶"
+// in the language the app shows.
+//
+// Plugin detached window pin button.
+func PluginViewPin() string { return In(i18n.Locale()).PluginViewPin() }
+
+// PluginViewPin says "置顶"
+// in the language of msgs.
+//
+// Plugin detached window pin button.
+func (msgs Messages) PluginViewPin() string {
+	return Catalog.Format(msgs.locale, "pluginViewPin", nil)
+}
+
+// PluginViewPinned says "已置顶"
+// in the language the app shows.
+//
+// Plugin detached window pinned state.
+func PluginViewPinned() string { return In(i18n.Locale()).PluginViewPinned() }
+
+// PluginViewPinned says "已置顶"
+// in the language of msgs.
+//
+// Plugin detached window pinned state.
+func (msgs Messages) PluginViewPinned() string {
+	return Catalog.Format(msgs.locale, "pluginViewPinned", nil)
+}
+
+// PluginViewPinTooltip says "窗口置顶（切换总在最前）"
+// in the language the app shows.
+//
+// Plugin detached window pin button tooltip.
+func PluginViewPinTooltip() string { return In(i18n.Locale()).PluginViewPinTooltip() }
+
+// PluginViewPinTooltip says "窗口置顶（切换总在最前）"
+// in the language of msgs.
+//
+// Plugin detached window pin button tooltip.
+func (msgs Messages) PluginViewPinTooltip() string {
+	return Catalog.Format(msgs.locale, "pluginViewPinTooltip", nil)
+}
+
+// PluginViewBackSearch says "返回搜索"
+// in the language the app shows.
+//
+// Plugin panel view back to search button.
+func PluginViewBackSearch() string { return In(i18n.Locale()).PluginViewBackSearch() }
+
+// PluginViewBackSearch says "返回搜索"
+// in the language of msgs.
+//
+// Plugin panel view back to search button.
+func (msgs Messages) PluginViewBackSearch() string {
+	return Catalog.Format(msgs.locale, "pluginViewBackSearch", nil)
+}
+
+// PluginViewBack says "返回"
+// in the language the app shows.
+//
+// Plugin view back button.
+func PluginViewBack() string { return In(i18n.Locale()).PluginViewBack() }
+
+// PluginViewBack says "返回"
+// in the language of msgs.
+//
+// Plugin view back button.
+func (msgs Messages) PluginViewBack() string {
+	return Catalog.Format(msgs.locale, "pluginViewBack", nil)
+}
+
+// PluginViewDetach says "独立窗口"
+// in the language the app shows.
+//
+// Plugin view detach into floating window button.
+func PluginViewDetach() string { return In(i18n.Locale()).PluginViewDetach() }
+
+// PluginViewDetach says "独立窗口"
+// in the language of msgs.
+//
+// Plugin view detach into floating window button.
+func (msgs Messages) PluginViewDetach() string {
+	return Catalog.Format(msgs.locale, "pluginViewDetach", nil)
+}
+
+// PluginViewDetachTooltip says "弹出为独立窗口（可置顶、失焦不隐藏）"
+// in the language the app shows.
+//
+// Plugin view detach button tooltip.
+func PluginViewDetachTooltip() string { return In(i18n.Locale()).PluginViewDetachTooltip() }
+
+// PluginViewDetachTooltip says "弹出为独立窗口（可置顶、失焦不隐藏）"
+// in the language of msgs.
+//
+// Plugin view detach button tooltip.
+func (msgs Messages) PluginViewDetachTooltip() string {
+	return Catalog.Format(msgs.locale, "pluginViewDetachTooltip", nil)
+}
+
+// PluginViewEmptyItems says "暂无条目"
+// in the language the app shows.
+//
+// Plugin view empty list placeholder.
+func PluginViewEmptyItems() string { return In(i18n.Locale()).PluginViewEmptyItems() }
+
+// PluginViewEmptyItems says "暂无条目"
+// in the language of msgs.
+//
+// Plugin view empty list placeholder.
+func (msgs Messages) PluginViewEmptyItems() string {
+	return Catalog.Format(msgs.locale, "pluginViewEmptyItems", nil)
+}
+
+// PluginViewLoading says "正在加载…"
+// in the language the app shows.
+//
+// Plugin view generic loading indicator.
+func PluginViewLoading() string { return In(i18n.Locale()).PluginViewLoading() }
+
+// PluginViewLoading says "正在加载…"
+// in the language of msgs.
+//
+// Plugin view generic loading indicator.
+func (msgs Messages) PluginViewLoading() string {
+	return Catalog.Format(msgs.locale, "pluginViewLoading", nil)
+}
+
+// PluginViewLoadingContent says "正在加载内容…"
+// in the language the app shows.
+//
+// Plugin view content loading indicator.
+func PluginViewLoadingContent() string { return In(i18n.Locale()).PluginViewLoadingContent() }
+
+// PluginViewLoadingContent says "正在加载内容…"
+// in the language of msgs.
+//
+// Plugin view content loading indicator.
+func (msgs Messages) PluginViewLoadingContent() string {
+	return Catalog.Format(msgs.locale, "pluginViewLoadingContent", nil)
+}
+
+// PluginViewLoadingNetwork says "正在联网加载…"
+// in the language the app shows.
+//
+// Plugin view network loading indicator.
+func PluginViewLoadingNetwork() string { return In(i18n.Locale()).PluginViewLoadingNetwork() }
+
+// PluginViewLoadingNetwork says "正在联网加载…"
+// in the language of msgs.
+//
+// Plugin view network loading indicator.
+func (msgs Messages) PluginViewLoadingNetwork() string {
+	return Catalog.Format(msgs.locale, "pluginViewLoadingNetwork", nil)
+}
+
+// PluginViewSubmit says "提交"
+// in the language the app shows.
+//
+// Plugin view input submit button.
+func PluginViewSubmit() string { return In(i18n.Locale()).PluginViewSubmit() }
+
+// PluginViewSubmit says "提交"
+// in the language of msgs.
+//
+// Plugin view input submit button.
+func (msgs Messages) PluginViewSubmit() string {
+	return Catalog.Format(msgs.locale, "pluginViewSubmit", nil)
+}
+
+// SettingsPresetCard says "主题预设"
+// in the language the app shows.
+//
+// Appearance page: preset card title.
+func SettingsPresetCard() string { return In(i18n.Locale()).SettingsPresetCard() }
+
+// SettingsPresetCard says "主题预设"
+// in the language of msgs.
+//
+// Appearance page: preset card title.
+func (msgs Messages) SettingsPresetCard() string {
+	return Catalog.Format(msgs.locale, "settingsPresetCard", nil)
+}
+
+// SettingsPresetLight says "浅色预设"
+// in the language the app shows.
+//
+// Appearance page: apply light preset button.
+func SettingsPresetLight() string { return In(i18n.Locale()).SettingsPresetLight() }
+
+// SettingsPresetLight says "浅色预设"
+// in the language of msgs.
+//
+// Appearance page: apply light preset button.
+func (msgs Messages) SettingsPresetLight() string {
+	return Catalog.Format(msgs.locale, "settingsPresetLight", nil)
+}
+
+// SettingsPresetDark says "深色预设"
+// in the language the app shows.
+//
+// Appearance page: apply dark preset button.
+func SettingsPresetDark() string { return In(i18n.Locale()).SettingsPresetDark() }
+
+// SettingsPresetDark says "深色预设"
+// in the language of msgs.
+//
+// Appearance page: apply dark preset button.
+func (msgs Messages) SettingsPresetDark() string {
+	return Catalog.Format(msgs.locale, "settingsPresetDark", nil)
+}
+
+// SettingsPresetCompact says "紧凑预设"
+// in the language the app shows.
+//
+// Appearance page: apply compact preset button.
+func SettingsPresetCompact() string { return In(i18n.Locale()).SettingsPresetCompact() }
+
+// SettingsPresetCompact says "紧凑预设"
+// in the language of msgs.
+//
+// Appearance page: apply compact preset button.
+func (msgs Messages) SettingsPresetCompact() string {
+	return Catalog.Format(msgs.locale, "settingsPresetCompact", nil)
+}
+
+// SettingsCatalogCard says "应用来源"
+// in the language the app shows.
+//
+// Files or General page: application catalog sources card.
+func SettingsCatalogCard() string { return In(i18n.Locale()).SettingsCatalogCard() }
+
+// SettingsCatalogCard says "应用来源"
+// in the language of msgs.
+//
+// Files or General page: application catalog sources card.
+func (msgs Messages) SettingsCatalogCard() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogCard", nil)
+}
+
+// SettingsCatalogStoreApps says "包含 Microsoft Store 应用"
+// in the language the app shows.
+//
+// Application sources: include Store/MSIX apps toggle.
+func SettingsCatalogStoreApps() string { return In(i18n.Locale()).SettingsCatalogStoreApps() }
+
+// SettingsCatalogStoreApps says "包含 Microsoft Store 应用"
+// in the language of msgs.
+//
+// Application sources: include Store/MSIX apps toggle.
+func (msgs Messages) SettingsCatalogStoreApps() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogStoreApps", nil)
+}
+
+// SettingsCatalogStoreAppsHint says "列出通过 Microsoft Store 或 MSIX 安装的打包应用。"
+// in the language the app shows.
+//
+// Application sources: hint for Store apps toggle.
+func SettingsCatalogStoreAppsHint() string { return In(i18n.Locale()).SettingsCatalogStoreAppsHint() }
+
+// SettingsCatalogStoreAppsHint says "列出通过 Microsoft Store 或 MSIX 安装的打包应用。"
+// in the language of msgs.
+//
+// Application sources: hint for Store apps toggle.
+func (msgs Messages) SettingsCatalogStoreAppsHint() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogStoreAppsHint", nil)
+}
+
+// SettingsCatalogPath says "包含 PATH 中的程序"
+// in the language the app shows.
+//
+// Application sources: include PATH executables toggle.
+func SettingsCatalogPath() string { return In(i18n.Locale()).SettingsCatalogPath() }
+
+// SettingsCatalogPath says "包含 PATH 中的程序"
+// in the language of msgs.
+//
+// Application sources: include PATH executables toggle.
+func (msgs Messages) SettingsCatalogPath() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogPath", nil)
+}
+
+// SettingsCatalogPathHint says "扫描系统与用户 PATH 目录中的可执行程序。"
+// in the language the app shows.
+//
+// Application sources: hint for PATH toggle.
+func SettingsCatalogPathHint() string { return In(i18n.Locale()).SettingsCatalogPathHint() }
+
+// SettingsCatalogPathHint says "扫描系统与用户 PATH 目录中的可执行程序。"
+// in the language of msgs.
+//
+// Application sources: hint for PATH toggle.
+func (msgs Messages) SettingsCatalogPathHint() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogPathHint", nil)
+}
+
+// SettingsCatalogPortable says "便携应用目录"
+// in the language the app shows.
+//
+// Application sources: portable directories label.
+func SettingsCatalogPortable() string { return In(i18n.Locale()).SettingsCatalogPortable() }
+
+// SettingsCatalogPortable says "便携应用目录"
+// in the language of msgs.
+//
+// Application sources: portable directories label.
+func (msgs Messages) SettingsCatalogPortable() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogPortable", nil)
+}
+
+// SettingsCatalogPortableHint says "每行一个目录，递归扫描其中的可执行程序与快捷方式。"
+// in the language the app shows.
+//
+// Application sources: portable directories hint.
+func SettingsCatalogPortableHint() string { return In(i18n.Locale()).SettingsCatalogPortableHint() }
+
+// SettingsCatalogPortableHint says "每行一个目录，递归扫描其中的可执行程序与快捷方式。"
+// in the language of msgs.
+//
+// Application sources: portable directories hint.
+func (msgs Messages) SettingsCatalogPortableHint() string {
+	return Catalog.Format(msgs.locale, "settingsCatalogPortableHint", nil)
+}
+
+// SettingsFilesAddFolder says "添加目录"
+// in the language the app shows.
+//
+// Files page: browse and append a folder button.
+func SettingsFilesAddFolder() string { return In(i18n.Locale()).SettingsFilesAddFolder() }
+
+// SettingsFilesAddFolder says "添加目录"
+// in the language of msgs.
+//
+// Files page: browse and append a folder button.
+func (msgs Messages) SettingsFilesAddFolder() string {
+	return Catalog.Format(msgs.locale, "settingsFilesAddFolder", nil)
+}
+
+// SettingsFilesRebuilding says "正在重建索引…"
+// in the language the app shows.
+//
+// Files page: rebuild in progress label.
+func SettingsFilesRebuilding() string { return In(i18n.Locale()).SettingsFilesRebuilding() }
+
+// SettingsFilesRebuilding says "正在重建索引…"
+// in the language of msgs.
+//
+// Files page: rebuild in progress label.
+func (msgs Messages) SettingsFilesRebuilding() string {
+	return Catalog.Format(msgs.locale, "settingsFilesRebuilding", nil)
+}
+
+// SettingsFilesRebuilt says "本地文件索引已更新"
+// in the language the app shows.
+//
+// Files page: rebuild complete notice.
+func SettingsFilesRebuilt() string { return In(i18n.Locale()).SettingsFilesRebuilt() }
+
+// SettingsFilesRebuilt says "本地文件索引已更新"
+// in the language of msgs.
+//
+// Files page: rebuild complete notice.
+func (msgs Messages) SettingsFilesRebuilt() string {
+	return Catalog.Format(msgs.locale, "settingsFilesRebuilt", nil)
+}
+
+// SettingsFilesIndexedCount says "已索引条目：{count, number, ::group-off}"
+// in the language the app shows.
+//
+// Files page: current indexed local file count.
+func SettingsFilesIndexedCount(count int) string {
+	return In(i18n.Locale()).SettingsFilesIndexedCount(count)
+}
+
+// SettingsFilesIndexedCount says "已索引条目：{count, number, ::group-off}"
+// in the language of msgs.
+//
+// Files page: current indexed local file count.
+func (msgs Messages) SettingsFilesIndexedCount(count int) string {
+	return Catalog.Format(msgs.locale, "settingsFilesIndexedCount", map[string]any{"count": count})
+}
+
+// SettingsItemsWorkingDir says "工作目录"
+// in the language the app shows.
+//
+// Custom launch items: working directory placeholder.
+func SettingsItemsWorkingDir() string { return In(i18n.Locale()).SettingsItemsWorkingDir() }
+
+// SettingsItemsWorkingDir says "工作目录"
+// in the language of msgs.
+//
+// Custom launch items: working directory placeholder.
+func (msgs Messages) SettingsItemsWorkingDir() string {
+	return Catalog.Format(msgs.locale, "settingsItemsWorkingDir", nil)
+}
+
+// SettingsItemsAliases says "别名（分号分隔）"
+// in the language the app shows.
+//
+// Custom launch items: aliases placeholder.
+func SettingsItemsAliases() string { return In(i18n.Locale()).SettingsItemsAliases() }
+
+// SettingsItemsAliases says "别名（分号分隔）"
+// in the language of msgs.
+//
+// Custom launch items: aliases placeholder.
+func (msgs Messages) SettingsItemsAliases() string {
+	return Catalog.Format(msgs.locale, "settingsItemsAliases", nil)
+}
+
+// SettingsItemsAdmin says "管理员"
+// in the language the app shows.
+//
+// Custom launch items: run as administrator checkbox.
+func SettingsItemsAdmin() string { return In(i18n.Locale()).SettingsItemsAdmin() }
+
+// SettingsItemsAdmin says "管理员"
+// in the language of msgs.
+//
+// Custom launch items: run as administrator checkbox.
+func (msgs Messages) SettingsItemsAdmin() string {
+	return Catalog.Format(msgs.locale, "settingsItemsAdmin", nil)
+}
+
+// SettingsItemsEmpty says "尚未添加自定义启动项。"
+// in the language the app shows.
+//
+// Custom launch items: empty list notice.
+func SettingsItemsEmpty() string { return In(i18n.Locale()).SettingsItemsEmpty() }
+
+// SettingsItemsEmpty says "尚未添加自定义启动项。"
+// in the language of msgs.
+//
+// Custom launch items: empty list notice.
+func (msgs Messages) SettingsItemsEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsItemsEmpty", nil)
+}
+
+// SettingsSitesEmpty says "尚未添加自定义网页搜索站点。"
+// in the language the app shows.
+//
+// Web search sites: empty list notice.
+func SettingsSitesEmpty() string { return In(i18n.Locale()).SettingsSitesEmpty() }
+
+// SettingsSitesEmpty says "尚未添加自定义网页搜索站点。"
+// in the language of msgs.
+//
+// Web search sites: empty list notice.
+func (msgs Messages) SettingsSitesEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSitesEmpty", nil)
+}
+
+// SettingsWorkspacesEmpty says "尚未创建工作区。点击下方添加后可勾选要批量启动的项目。"
+// in the language the app shows.
+//
+// Workspaces: empty list notice.
+func SettingsWorkspacesEmpty() string { return In(i18n.Locale()).SettingsWorkspacesEmpty() }
+
+// SettingsWorkspacesEmpty says "尚未创建工作区。点击下方添加后可勾选要批量启动的项目。"
+// in the language of msgs.
+//
+// Workspaces: empty list notice.
+func (msgs Messages) SettingsWorkspacesEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsWorkspacesEmpty", nil)
+}
+
+// SettingsWorkspacesNoItems says "请先在上方添加自定义启动项，再勾选加入工作区。"
+// in the language the app shows.
+//
+// Workspaces: notice when no custom launch items exist.
+func SettingsWorkspacesNoItems() string { return In(i18n.Locale()).SettingsWorkspacesNoItems() }
+
+// SettingsWorkspacesNoItems says "请先在上方添加自定义启动项，再勾选加入工作区。"
+// in the language of msgs.
+//
+// Workspaces: notice when no custom launch items exist.
+func (msgs Messages) SettingsWorkspacesNoItems() string {
+	return Catalog.Format(msgs.locale, "settingsWorkspacesNoItems", nil)
+}
+
+// SettingsConfirmAgain says "再次点击确认"
+// in the language the app shows.
+//
+// Settings: second-click confirmation label for destructive actions.
+func SettingsConfirmAgain() string { return In(i18n.Locale()).SettingsConfirmAgain() }
+
+// SettingsConfirmAgain says "再次点击确认"
+// in the language of msgs.
+//
+// Settings: second-click confirmation label for destructive actions.
+func (msgs Messages) SettingsConfirmAgain() string {
+	return Catalog.Format(msgs.locale, "settingsConfirmAgain", nil)
+}
+
+// ShortcutsResetAll says "恢复全部默认"
+// in the language the app shows.
+//
+// Shortcuts page: reset all shortcuts to defaults button.
+func ShortcutsResetAll() string { return In(i18n.Locale()).ShortcutsResetAll() }
+
+// ShortcutsResetAll says "恢复全部默认"
+// in the language of msgs.
+//
+// Shortcuts page: reset all shortcuts to defaults button.
+func (msgs Messages) ShortcutsResetAll() string {
+	return Catalog.Format(msgs.locale, "shortcutsResetAll", nil)
+}
+
+// CommonCopyAll says "复制全文"
+// in the language the app shows.
+//
+// Read-only preview prompt: copy all text button.
+func CommonCopyAll() string { return In(i18n.Locale()).CommonCopyAll() }
+
+// CommonCopyAll says "复制全文"
+// in the language of msgs.
+//
+// Read-only preview prompt: copy all text button.
+func (msgs Messages) CommonCopyAll() string {
+	return Catalog.Format(msgs.locale, "commonCopyAll", nil)
+}
+
+// WindowMinimize says "最小化"
+// in the language the app shows.
+//
+// Custom title bar minimize button accessibility label.
+func WindowMinimize() string { return In(i18n.Locale()).WindowMinimize() }
+
+// WindowMinimize says "最小化"
+// in the language of msgs.
+//
+// Custom title bar minimize button accessibility label.
+func (msgs Messages) WindowMinimize() string {
+	return Catalog.Format(msgs.locale, "windowMinimize", nil)
+}
+
+// WindowClose says "关闭"
+// in the language the app shows.
+//
+// Custom title bar close button accessibility label.
+func WindowClose() string { return In(i18n.Locale()).WindowClose() }
+
+// WindowClose says "关闭"
+// in the language of msgs.
+//
+// Custom title bar close button accessibility label.
+func (msgs Messages) WindowClose() string {
+	return Catalog.Format(msgs.locale, "windowClose", nil)
+}

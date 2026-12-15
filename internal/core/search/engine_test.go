@@ -75,3 +75,46 @@ func TestPersonalBonus(t *testing.T) {
 		t.Fatal("old use still boosted")
 	}
 }
+
+func TestProfileCaseInsensitiveFileIDs(t *testing.T) {
+	e := NewEngine()
+	fileID := "file:C:\\USERS\\ALICE\\REPORT.PDF"
+	e.ReplaceEntries([]model.Entry{
+		{ID: fileID, Title: "report.pdf", Kind: model.File},
+		{ID: "file:C:\\USERS\\ALICE\\HIDDEN.TXT", Title: "hidden.txt", Kind: model.File},
+	}, map[string]model.Profile{
+		fileID:                           {EntryID: fileID, Alias: "周报", Pinned: true, UseCount: 5},
+		"file:C:\\USERS\\ALICE\\HIDDEN.TXT": {EntryID: "file:C:\\USERS\\ALICE\\HIDDEN.TXT", Hidden: true},
+	})
+	if got := e.Search(context.Background(), "周报", 10); len(got) == 0 || got[0].Entry.ID != fileID {
+		t.Fatalf("alias search for uppercase file ID failed: %+v", got)
+	}
+	for _, r := range e.Search(context.Background(), "hidden", 10) {
+		if r.Entry.ID == "file:C:\\USERS\\ALICE\\HIDDEN.TXT" {
+			t.Fatal("hidden uppercase file ID was returned")
+		}
+	}
+	// UpdateProfiles must also match uppercase profile keys.
+	e.UpdateProfiles(map[string]model.Profile{
+		fileID: {EntryID: fileID, Alias: "月报", Pinned: true},
+	})
+	if got := e.Search(context.Background(), "月报", 10); len(got) == 0 || got[0].Entry.ID != fileID {
+		t.Fatalf("UpdateProfiles did not apply uppercase file ID profile: %+v", got)
+	}
+}
+
+func TestLauncherCommandsSingleLetterDoesNotDominate(t *testing.T) {
+	lc := LauncherCommands{}
+	if got, _ := lc.Search(context.Background(), Query{Text: "s", Scope: ScopeAll}, 10); len(got) != 0 {
+		t.Fatalf("single ASCII letter 's' should not match settings: %+v", got)
+	}
+	prefix, _ := lc.Search(context.Background(), Query{Text: "se", Scope: ScopeAll}, 10)
+	exact, _ := lc.Search(context.Background(), Query{Text: "settings", Scope: ScopeAll}, 10)
+	zh, _ := lc.Search(context.Background(), Query{Text: "设", Scope: ScopeAll}, 10)
+	if len(prefix) != 1 || len(exact) != 1 || len(zh) != 1 {
+		t.Fatalf("unexpected matches: prefix=%+v exact=%+v zh=%+v", prefix, exact, zh)
+	}
+	if prefix[0].Score >= exact[0].Score {
+		t.Fatalf("prefix score %d should be lower than exact score %d", prefix[0].Score, exact[0].Score)
+	}
+}

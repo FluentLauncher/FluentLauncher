@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"fluentlauncher/internal/plugin/protocol"
+	"fluentlauncher/locales"
 )
 
 var pluginViewIcons = map[string]*ui.SVG{
@@ -762,13 +763,13 @@ func (a *App) pluginWindowCaptionBar(c *ui.Context, theme *ui.Theme, sess *plugi
 		}
 		ui.Text(c, title).FontSize(12).Bold().TextColor(theme.Text).Grow(1).SingleLine()
 
-		// Pin-on-top toggle so users can study alongside PDFs / browsers.
+		// Pin-on-top toggle so users can keep the detached view visible over other apps.
 		c.Key("pin-toggle")
-		pinLabel := "置顶"
+		pinLabel := locales.PluginViewPin()
 		if sess.pinned {
-			pinLabel = "已置顶"
+			pinLabel = locales.PluginViewPinned()
 		}
-		pinBtn := ui.ButtonBase(c).Padding(4, 10).Radius(6).Label(pinLabel).Tooltip("窗口置顶（方便对照文档查词和复习）")
+		pinBtn := ui.ButtonBase(c).Padding(4, 10).Radius(6).Label(pinLabel).Tooltip(locales.PluginViewPinTooltip())
 		if sess.pinned {
 			pinBtn.Background(theme.Accent.Alpha(0.22)).Border(1, theme.Accent.Alpha(0.6))
 		} else if pinBtn.Hovered() {
@@ -780,8 +781,8 @@ func (a *App) pluginWindowCaptionBar(c *ui.Context, theme *ui.Theme, sess *plugi
 				if sess.pinned {
 					tint = theme.Accent
 				}
-				ui.Icon(c, pluginViewIcons["pin"]).FontSize(12).TextColor(tint)
-				ui.Text(c, pinLabel).FontSize(11).TextColor(tint).SingleLine()
+				ui.Icon(c, pluginViewIcons["pin"]).FontSize(theme.FontSize * 0.85).TextColor(tint)
+				ui.Text(c, pinLabel).FontSize(theme.FontSize * 0.78).TextColor(tint).SingleLine()
 			})
 		})
 		if pinBtn.Clicked() {
@@ -791,12 +792,12 @@ func (a *App) pluginWindowCaptionBar(c *ui.Context, theme *ui.Theme, sess *plugi
 			}
 		}
 
-		a.windowButton(c, theme, "—", false, func() {
+		a.windowButton(c, theme, "—", locales.WindowMinimize(), false, func() {
 			if sess.win != nil {
 				sess.win.Minimize()
 			}
 		})
-		a.windowButton(c, theme, "✕", true, func() {
+		a.windowButton(c, theme, "✕", locales.WindowClose(), true, func() {
 			if sess.win != nil {
 				sess.win.Close()
 			}
@@ -856,14 +857,14 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 				if compactW {
 					backPadV, backPadH = 4, 7
 				}
-				back := ui.ButtonBase(c).Padding(backPadV, backPadH).Radius(6).Shrink(0).Label("返回搜索").Tooltip("返回搜索 (Esc)")
+				back := ui.ButtonBase(c).Padding(backPadV, backPadH).Radius(6).Shrink(0).Label(locales.PluginViewBackSearch()).Tooltip(locales.PluginViewBackSearch() + " (Esc)")
 				if back.Hovered() {
 					back.Background(theme.SurfaceHover)
 				}
 				back.Children(func() {
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, pluginViewIcons["back"]).FontSize(14).TextColor(theme.Text)
-						ui.Text(c, "返回").FontSize(12).TextColor(theme.Text).SingleLine()
+						ui.Icon(c, pluginViewIcons["back"]).FontSize(theme.FontSize * 0.95).TextColor(theme.Text)
+						ui.Text(c, locales.PluginViewBack()).FontSize(theme.FontSize * 0.85).TextColor(theme.Text).SingleLine()
 					})
 				})
 				if back.Clicked() {
@@ -914,15 +915,15 @@ func (a *App) drawPluginViewHeader(c *ui.Context, theme *ui.Theme, sess *pluginV
 				if iconOnly {
 					popPadV, popPadH = 5, 7
 				}
-				pop := ui.ButtonBase(c).Padding(popPadV, popPadH).Radius(6).Shrink(0).Label("独立窗口").Tooltip("弹出为独立窗口（可置顶、失焦不隐藏）")
+				pop := ui.ButtonBase(c).Padding(popPadV, popPadH).Radius(6).Shrink(0).Label(locales.PluginViewDetach()).Tooltip(locales.PluginViewDetachTooltip())
 				if pop.Hovered() {
 					pop.Background(theme.SurfaceHover)
 				}
 				pop.Children(func() {
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, pluginViewIcons["window"]).FontSize(13).TextColor(theme.Text)
+						ui.Icon(c, pluginViewIcons["window"]).FontSize(theme.FontSize * 0.9).TextColor(theme.Text)
 						if !iconOnly {
-							ui.Text(c, "独立窗口").FontSize(12).TextColor(theme.Text).SingleLine()
+							ui.Text(c, locales.PluginViewDetach()).FontSize(theme.FontSize * 0.85).TextColor(theme.Text).SingleLine()
 						}
 					})
 				})
@@ -1027,7 +1028,7 @@ func (a *App) drawViewDropdown(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 	sel.Popup(func(panel ui.Element) {
 		panel.Margin(4, 0, 0, 0).Padding(4).Radius(theme.Radius+2).
 			Background(theme.Background).Border(1, theme.Border).
-			Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.18))
+			Shadow(0, 6, 20, 0, theme.Inverse.Alpha(0.18))
 		ui.Scroll(c).MaxHeight(220).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for _, opt := range dd.Options {
@@ -1081,11 +1082,11 @@ func (a *App) drawListDetailLayout(c *ui.Context, theme *ui.Theme, sess *pluginV
 		// Left pane: selectable item list.
 		ui.Column(c).Width(listWidth).Shrink(0).FillHeight().MinHeight(0).Padding(6).Children(func() {
 			if len(vm.Items) == 0 {
-				msg := "暂无条目"
+				msg := locales.PluginViewEmptyItems()
 				if vm.Loading {
-					msg = "正在加载…"
+					msg = locales.PluginViewLoading()
 				}
-				ui.Text(c, msg).FontSize(12).TextColor(theme.TextMuted).Padding(12)
+				ui.Text(c, msg).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Padding(12)
 				return
 			}
 			sess.listState.Selected = nil
@@ -1230,7 +1231,7 @@ func (a *App) drawCardLayout(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSession, blocks []protocol.ViewBlock) {
 	if len(blocks) == 0 {
 		if sess.view.Loading {
-			ui.Text(c, "正在加载内容…").FontSize(13).TextColor(theme.TextMuted)
+			ui.Text(c, locales.PluginViewLoadingContent()).FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
 		}
 		return
 	}
@@ -1350,10 +1351,10 @@ func (a *App) drawViewBlocks(c *ui.Context, theme *ui.Theme, sess *pluginViewSes
 		case "loading":
 			msg := blk.Text
 			if msg == "" {
-				msg = "正在联网加载…"
+				msg = locales.PluginViewLoadingNetwork()
 			}
 			ui.Row(c).Padding(8, 12).Gap(8).Radius(8).Background(theme.Surface).Border(1, theme.Border).Children(func() {
-				ui.Text(c, msg).FontSize(12).TextColor(theme.TextMuted)
+				ui.Text(c, msg).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted)
 			})
 		case "divider":
 			ui.Divider(c)
@@ -1377,9 +1378,9 @@ func (a *App) drawPluginViewFooter(c *ui.Context, theme *ui.Theme, sess *pluginV
 	ui.Row(c).FillWidth().Padding(padV, padH).Gap(8).AlignItems(ui.Center).Children(func() {
 		status := vm.StatusText
 		if status == "" && vm.Loading {
-			status = "正在加载…"
+			status = locales.PluginViewLoading()
 		}
-		ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine()
+		ui.Text(c, status).FontSize(theme.FontSize * 0.78).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine()
 
 		for _, act := range vm.FooterActions {
 			act := act
@@ -1652,7 +1653,7 @@ func (a *App) drawInlineInputBlock(c *ui.Context, theme *ui.Theme, sess *pluginV
 	}
 	submitTitle := vm.InlineInputSubmitTitle
 	if submitTitle == "" {
-		submitTitle = "提交"
+		submitTitle = locales.PluginViewSubmit()
 	}
 	submitID := vm.InlineInputSubmitID
 

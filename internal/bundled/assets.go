@@ -2,10 +2,9 @@
 package bundled
 
 import (
-	"bytes"
 	"crypto/sha256"
 	_ "embed"
-	"fmt"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,7 +30,7 @@ var (
 func sqliteLibraryDigestHex() string {
 	sqliteDigestOnce.Do(func() {
 		digest := sha256.Sum256(sqliteLibrary)
-		sqliteDigestHex = fmt.Sprintf("%x", digest)
+		sqliteDigestHex = hex.EncodeToString(digest[:])
 	})
 	return sqliteDigestHex
 }
@@ -46,20 +45,11 @@ func sqliteCacheMatches(path string) bool {
 		return false
 	}
 	defer f.Close()
-	const sampleSize = 4096
-	n := len(sqliteLibrary)
-	if n <= sampleSize*2 {
-		buf, err := io.ReadAll(f)
-		return err == nil && bytes.Equal(buf, sqliteLibrary)
-	}
-	var head, tail [sampleSize]byte
-	if _, err := io.ReadFull(f, head[:]); err != nil || !bytes.Equal(head[:], sqliteLibrary[:sampleSize]) {
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, f); err != nil {
 		return false
 	}
-	if _, err := f.ReadAt(tail[:], int64(n-sampleSize)); err != nil || !bytes.Equal(tail[:], sqliteLibrary[n-sampleSize:]) {
-		return false
-	}
-	return true
+	return hex.EncodeToString(hasher.Sum(nil)) == sqliteLibraryDigestHex()
 }
 
 // SQLiteLibrary extracts the pinned runtime to a content-addressed user cache.
@@ -85,7 +75,7 @@ func SQLiteLibrary(cache string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := replaceFile(f.Name(), path); err != nil {
 		return "", err
 	}
 	return path, nil

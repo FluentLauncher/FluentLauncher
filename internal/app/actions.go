@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"fluentlauncher/internal/core/model"
@@ -226,26 +227,31 @@ func (a *App) workspaceView(c *ui.Context) {
 	a.drawShell(c, &theme, func() {
 		a.captionBar(c, &theme, locales.WorkspaceResultTitle(), a.workspaceWin)
 		ui.Column(c).Grow(1).FillWidth().Padding(16).Gap(10).Children(func() {
-			ui.Text(c, a.workspaceName).FontSize(18).Bold().TextColor(theme.Text)
-			for i := range a.workspaceSteps {
-				step := &a.workspaceSteps[i]
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					status := "✓"
-					colorValue := theme.Success
-					if !step.Succeeded {
-						status = "×"
-						colorValue = theme.Danger
-					}
-					ui.Text(c, status).TextColor(colorValue).Width(20)
-					ui.Text(c, step.Name).Grow(1).SingleLine()
-					if !step.Succeeded {
-						ui.Text(c, step.Error).FontSize(11).TextColor(theme.TextMuted).SingleLine()
-						if compactButton(c, locales.CommonRetry()).Clicked() {
-							a.retryWorkspaceItem(step.ItemID)
-						}
+			ui.Text(c, a.workspaceName).FontSize(theme.FontSize * 1.15).Bold().TextColor(theme.Text)
+			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Gap(8).Children(func() {
+					for i := range a.workspaceSteps {
+						step := &a.workspaceSteps[i]
+						c.Key(step.ItemID + ":" + strconv.Itoa(i))
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							status := "✓"
+							colorValue := theme.Success
+							if !step.Succeeded {
+								status = "×"
+								colorValue = theme.Danger
+							}
+							ui.Text(c, status).TextColor(colorValue).Width(20)
+							ui.Text(c, step.Name).Grow(1).SingleLine()
+							if !step.Succeeded {
+								ui.Text(c, step.Error).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).SingleLine()
+								if compactButton(c, locales.CommonRetry()).Clicked() {
+									a.retryWorkspaceItem(step.ItemID)
+								}
+							}
+						})
 					}
 				})
-			}
+			})
 			if compactButton(c, locales.CommonClose()).Clicked() {
 				a.workspaceWin.Close()
 			}
@@ -269,10 +275,17 @@ func (a *App) retryWorkspaceItem(itemID string) {
 	itemCopy := *item
 	go func() {
 		outcome := apps.Launch(context.Background(), itemCopy.ToEntry(), model.Open)
-		if a.panel == nil {
-			return
-		}
-		a.panel.Update(func() {
+		a.publishUpdate(func() {
+			for i := range a.workspaceSteps {
+				if strings.EqualFold(a.workspaceSteps[i].ItemID, itemCopy.ID) {
+					a.workspaceSteps[i].Succeeded = outcome.Succeeded
+					if outcome.Succeeded {
+						a.workspaceSteps[i].Error = ""
+					} else {
+						a.workspaceSteps[i].Error = outcome.Error
+					}
+				}
+			}
 			if outcome.Succeeded {
 				a.status = locales.WorkspaceRetryStatus(itemCopy.Name)
 			} else {

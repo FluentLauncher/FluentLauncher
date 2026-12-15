@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"fluentlauncher/internal/core/model"
@@ -54,13 +55,13 @@ func (a *App) view(c *ui.Context) {
 				Padding(0, 18).Gap(12).AlignItems(ui.Center)
 			focused := a.input.Focused(c)
 			searchRow.Children(func() {
-				icon := ui.Icon(c, searchIcon).FontSize(20)
+				icon := ui.Icon(c, searchIcon).FontSize(theme.FontSize * 1.25)
 				color := theme.TextMuted
 				if focused {
 					color = theme.Accent
 				}
 				icon.TextColor(icon.AnimateColor("focus", color, feedbackMotion))
-				in := ui.TextInputBase(c, &a.query).Bind(&a.input).Grow(1).FontSize(22).
+				in := ui.TextInputBase(c, &a.query).Bind(&a.input).Grow(1).FontSize(theme.FontSize * 1.375).
 					Placeholder(locales.PanelSearchPlaceholder()).Label(locales.PanelSearchLabel()).OnTextKey(a.searchTextKey)
 				if in.Changed() {
 					a.notice = ""
@@ -105,13 +106,13 @@ func (a *App) resultsArea(c *ui.Context, theme *ui.Theme) {
 	a.listHoverNext = -1
 	if a.hotkeyNotice != "" {
 		ui.Row(c).Padding(12, 16).Children(func() {
-			ui.Text(c, a.hotkeyNotice).FontSize(12).TextColor(theme.Warning)
+			ui.Text(c, a.hotkeyNotice).FontSize(theme.FontSize * 0.78).TextColor(theme.Warning)
 		})
 		ui.Divider(c)
 	}
 	if a.notice != "" {
 		ui.Row(c).Padding(12, 16).Children(func() {
-			ui.Text(c, a.notice).FontSize(12).TextColor(theme.Danger)
+			ui.Text(c, a.notice).FontSize(theme.FontSize * 0.78).TextColor(theme.Danger)
 		})
 		ui.Divider(c)
 	}
@@ -157,7 +158,7 @@ func (a *App) row(c *ui.Context, theme *ui.Theme, index int) {
 	case index == a.listHover:
 		background = theme.Surface.Alpha(0.8)
 	}
-	vertical := float32(a.settings.Theme.RowPadding) / 2
+	vertical := float32(a.displayTheme().RowPadding) / 2
 	if vertical < 3 {
 		vertical = 3
 	}
@@ -175,11 +176,11 @@ func (a *App) row(c *ui.Context, theme *ui.Theme, index int) {
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, item.Entry.Title).TextColor(text).SingleLine()
 			if item.Entry.Subtitle != "" {
-				ui.Text(c, item.Entry.Subtitle).FontSize(11).TextColor(muted).SingleLine()
+				ui.Text(c, item.Entry.Subtitle).FontSize(theme.FontSize * 0.72).TextColor(muted).SingleLine()
 			}
 		})
 		if item.Entry.Kind == model.Workspace {
-			ui.Text(c, locales.PanelWorkspaceBadge()).FontSize(10).TextColor(muted)
+			ui.Text(c, locales.PanelWorkspaceBadge()).FontSize(theme.FontSize * 0.65).TextColor(muted)
 		}
 		if index == a.chosen {
 			ui.Text(c, a.primaryShortcutHint("search.actions")).FontSize(theme.FontSize * 0.75).
@@ -209,7 +210,7 @@ func (a *App) footer(c *ui.Context, theme *ui.Theme) {
 		parts = append(parts, a.mem)
 	}
 	ui.Row(c).Padding(8, 16).Gap(12).Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(11).TextColor(theme.TextMuted).Grow(1).SingleLine()
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(theme.FontSize * 0.72).TextColor(theme.TextMuted).Grow(1).SingleLine()
 		hints := []string{}
 		if a.hotkeyActive != "" {
 			hints = append(hints, a.hotkeyActive)
@@ -219,7 +220,7 @@ func (a *App) footer(c *ui.Context, theme *ui.Theme) {
 				hints = append(hints, key)
 			}
 		}
-		ui.Text(c, strings.Join(hints, " · ")).FontSize(11).TextColor(theme.TextMuted).SingleLine()
+		ui.Text(c, strings.Join(hints, " · ")).FontSize(theme.FontSize * 0.72).TextColor(theme.TextMuted).SingleLine()
 	})
 }
 
@@ -230,11 +231,11 @@ func (a *App) drawPrompt(c *ui.Context, theme *ui.Theme) {
 		return
 	}
 	ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
-		ui.Text(c, a.promptTitle).FontSize(18).Bold().TextColor(theme.Text)
+		ui.Text(c, a.promptTitle).FontSize(theme.FontSize * 1.15).Bold().TextColor(theme.Text)
 		if a.promptReadOnly {
-			ui.TextArea(c, &a.promptValue).ReadOnly(true).Height(260)
+			ui.TextArea(c, &a.promptValue).ReadOnly(true).Grow(1).MinHeight(80)
 		} else {
-			ui.TextInput(c, &a.promptValue).AutoFocus().FontSize(18).OnTextKey(func(k ui.TextKey) bool {
+			ui.TextInput(c, &a.promptValue).AutoFocus().FontSize(theme.FontSize * 1.125).OnTextKey(func(k ui.TextKey) bool {
 				if a.matchesShortcut("prompt.confirm", k.Mods, k.Key) {
 					a.savePrompt()
 					return true
@@ -251,17 +252,25 @@ func (a *App) drawPrompt(c *ui.Context, theme *ui.Theme) {
 				return
 			}
 		}
-		if !a.promptReadOnly && a.shortcut(c, "prompt.confirm") {
-			a.savePrompt()
-			return
-		}
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, locales.CommonSave()).Clicked() {
-				a.savePrompt()
-			}
-			if ui.Button(c, locales.CommonCancel()).Clicked() {
-				a.promptOpen = false
-				a.input.Focus()
+			if a.promptReadOnly {
+				if ui.PrimaryButton(c, locales.CommonCopyAll()).Clicked() {
+					mygo.Clipboard.WriteText(a.promptValue)
+					a.promptOpen = false
+					a.input.Focus()
+				}
+				if ui.Button(c, locales.CommonClose()).Clicked() {
+					a.promptOpen = false
+					a.input.Focus()
+				}
+			} else {
+				if ui.PrimaryButton(c, locales.CommonSave()).Clicked() {
+					a.savePrompt()
+				}
+				if ui.Button(c, locales.CommonCancel()).Clicked() {
+					a.promptOpen = false
+					a.input.Focus()
+				}
 			}
 		})
 	})
@@ -300,7 +309,7 @@ func (a *App) drawActions(c *ui.Context, theme *ui.Theme) {
 	entry, _ := a.selected()
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Padding(16, 18).Children(func() {
-			ui.Text(c, entry.Title).FontSize(18).Bold().TextColor(theme.Text)
+			ui.Text(c, entry.Title).FontSize(theme.FontSize * 1.15).Bold().TextColor(theme.Text)
 		})
 		ui.Divider(c)
 		ui.Scroll(c).Grow(1).Children(func() {
@@ -308,7 +317,7 @@ func (a *App) drawActions(c *ui.Context, theme *ui.Theme) {
 		})
 		ui.Divider(c)
 		ui.Row(c).Padding(8, 16).Children(func() {
-			ui.Text(c, strings.Join([]string{a.shortcutHint("actions.previous") + " / " + a.shortcutHint("actions.next"), a.shortcutHint("actions.execute"), a.shortcutHint("actions.dismiss")}, " · ")).FontSize(11).TextColor(theme.TextMuted)
+			ui.Text(c, strings.Join([]string{a.shortcutHint("actions.previous") + " / " + a.shortcutHint("actions.next"), a.shortcutHint("actions.execute"), a.shortcutHint("actions.dismiss")}, " · ")).FontSize(theme.FontSize * 0.72).TextColor(theme.TextMuted)
 		})
 	})
 }

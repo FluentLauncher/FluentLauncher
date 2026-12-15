@@ -5,12 +5,12 @@ package shortcut
 
 import (
 	"errors"
-	"os"
 	"runtime"
 	"strings"
 
 	"github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
+	"golang.org/x/sys/windows/registry"
 )
 
 type Target struct {
@@ -63,14 +63,24 @@ func Resolve(path string) (Target, bool) {
 	if strings.TrimSpace(target.Path) == "" {
 		return Target{}, false
 	}
-	target.Path = os.ExpandEnv(target.Path)
-	target.Arguments = os.ExpandEnv(target.Arguments)
-	target.WorkingDirectory = os.ExpandEnv(target.WorkingDirectory)
+	target.Path = expandWindowsEnv(target.Path)
+	target.WorkingDirectory = expandWindowsEnv(target.WorkingDirectory)
 	if index := strings.Index(target.IconPath, ","); index >= 0 {
 		target.IconPath = target.IconPath[:index]
 	}
-	target.IconPath = os.ExpandEnv(target.IconPath)
+	target.IconPath = expandWindowsEnv(target.IconPath)
 	return target, true
+}
+
+func expandWindowsEnv(value string) string {
+	if !strings.Contains(value, "%") {
+		return value
+	}
+	expanded, err := registry.ExpandString(value)
+	if err != nil {
+		return value
+	}
+	return expanded
 }
 
 func isSFalse(err error) bool {

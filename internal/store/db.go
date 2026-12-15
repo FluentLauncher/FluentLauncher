@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,12 +25,34 @@ type DB struct {
 }
 
 // OpenDB opens (and creates) the database, applies the additive schema and
-// keeps one backup of an existing file before the first write.
+// keeps one consistent backup of an existing file before writes. If an existing
+// database is corrupt and cannot be opened or initialized, it is quarantined
+// aside and replaced with a fresh database so the launcher stays usable.
 func OpenDB(ctx context.Context, path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	backupDatabase(path)
+	hadExisting := fileNonEmpty(path)
+	store, err := openAndInit(ctx, path)
+	if err != nil && hadExisting {
+		slog.Warn("database open failed, quarantining corrupt database", "path", path, "err", err)
+		quarantineCorruptDB(path)
+		store, err = openAndInit(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		return store, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if hadExisting {
+		store.backupOnce(ctx)
+	}
+	return store, nil
+}
+
+func openAndInit(ctx context.Context, path string) (*DB, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{BusyTimeout: 5 * time.Second})
 	if err != nil {
 		return nil, err
@@ -41,18 +65,57 @@ func OpenDB(ctx context.Context, path string) (*DB, error) {
 	return store, nil
 }
 
-func backupDatabase(path string) {
+func fileNonEmpty(path string) bool {
 	info, err := os.Stat(path)
-	if err != nil || info.Size() == 0 {
-		return
+	return err == nil && info.Size() > 0
+}
+
+func quarantineCorruptDB(path string) {
+	suffix := ".corrupt-" + time.Now().UTC().Format("20060102-150405")
+	for _, ext := range []string{"", "-wal", "-shm"} {
+		src := path + ext
+		if _, err := os.Stat(src); err == nil {
+			_ = os.Rename(src, src+suffix)
+		}
 	}
-	backup := path + ".bak-0.1.0"
+}
+
+func (d *DB) backupOnce(ctx context.Context) {
+	backup := d.path + ".bak-0.1.0"
 	if _, err := os.Stat(backup); err == nil {
 		return
 	}
-	if data, err := os.ReadFile(path); err == nil {
-		_ = os.WriteFile(backup, data, 0o600)
+	tmp := backup + ".tmp"
+	_ = os.Remove(tmp)
+	if _, err := d.db.Execute(ctx, `VACUUM INTO ?`, tmp); err == nil {
+		if err := replaceFile(tmp, backup); err == nil {
+			return
+		}
+		_ = os.Remove(tmp)
 	}
+	_ = copyFileStream(d.path, backup)
+}
+
+func copyFileStream(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return replaceFile(tmp, dst)
 }
 
 func (d *DB) initialize(ctx context.Context) error {

@@ -138,10 +138,6 @@ func queryTokens(text string) []string {
 	return tokens
 }
 
-func fileScore(entry model.Entry, tokens []string) int {
-	return fileScoreLower(entry, strings.ToLower(entry.Title), tokens)
-}
-
 func fileScoreLower(entry model.Entry, name string, tokens []string) int {
 	ext := ""
 	stem := name

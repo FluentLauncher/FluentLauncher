@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+    branches: ['main']
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build, vet, i18n check, and test
+        run: |
+          go build ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
+          go tool mygo vet .
+          if ($LASTEXITCODE -ne 0) { throw 'mygo vet failed' }
+          go tool mygo i18n check .
+          if ($LASTEXITCODE -ne 0) { throw 'mygo i18n check failed' }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go test failed' }

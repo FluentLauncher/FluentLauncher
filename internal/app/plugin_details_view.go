@@ -50,8 +50,11 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 		compactButton(c, locales.UpdateTitle()).OnClick(func() { a.settingsPage = pageOther })
 	}
 	manifest := item.Manifest()
+	if len(manifest.Permissions) > 0 {
+		marketTextSection(c, locales.MarketPermissions(), strings.Join(manifest.Permissions, " · "))
+	}
 	if len(manifest.Keywords) > 0 {
-		ui.Text(c, locales.SettingsPluginsKeywords(strings.Join(manifest.Keywords, "、"))).TextColor(theme.TextMuted).Wrap()
+		ui.Text(c, locales.SettingsPluginsKeywords(strings.Join(manifest.Keywords, ", "))).TextColor(theme.TextMuted).Wrap()
 	}
 	if item.Installed != nil {
 		status := *item.Installed
@@ -75,7 +78,16 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 			if len(manifest.Commands) > 0 {
 				compactButton(c, locales.ShortcutsConfigure()).OnClick(func() { a.shortcutFilter = item.Name; a.settingsPage = pageShortcuts })
 			}
-			compactButton(c, locales.CommonUninstall()).Disabled(a.official.installing).OnClick(func() { a.uninstallPlugin(item.ID) })
+			uninstallKey := "plugin.uninstall:" + item.ID
+			uninstallLabel := locales.CommonUninstall()
+			if a.isConfirming(uninstallKey) {
+				uninstallLabel = locales.SettingsConfirmAgain()
+			}
+			compactButton(c, uninstallLabel).Disabled(a.official.installing).OnClick(func() {
+				if a.armOrConfirm(uninstallKey) {
+					a.uninstallPlugin(item.ID)
+				}
+			})
 		})
 		a.pluginSettingsSection(c, status, manifest)
 		if len(manifest.Commands) > 0 {
@@ -134,10 +146,14 @@ func hostServiceLabel(name string) string {
 		return locales.MarketServiceClipboardWrite()
 	case "dialogs.open", "dialogs.save":
 		return locales.MarketServiceDialogs()
-	case "settings.get", "settings.set":
+	case "settings.get", "settings.set", "secrets.get", "secrets.set", "secrets.delete":
 		return locales.MarketConfig()
 	case "context.get":
 		return locales.MarketServiceContext()
+	case "context.selection":
+		return locales.MarketServiceSelection()
+	case "view.open", "view.update", "view.close":
+		return locales.MarketServiceView()
 	case "shell.open", "shell.reveal":
 		return locales.MarketServiceShell()
 	}

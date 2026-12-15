@@ -22,3 +22,44 @@ type Theme struct {
 	Backdrop    string   `json:"backdrop,omitempty"`
 	GradientEnd *uint32  `json:"gradientEnd,omitempty"` // top-to-bottom, matching the launcher plate
 }
+
+// Equal compares two themes by value, including optional pointer fields.
+func (t Theme) Equal(other Theme) bool {
+	return t.Dark == other.Dark &&
+		t.Background == other.Background &&
+		t.Surface == other.Surface &&
+		t.SurfaceHover == other.SurfaceHover &&
+		t.Border == other.Border &&
+		t.Text == other.Text &&
+		t.TextMuted == other.TextMuted &&
+		t.Accent == other.Accent &&
+		t.AccentText == other.AccentText &&
+		t.Danger == other.Danger &&
+		t.Inverse == other.Inverse &&
+		t.InverseText == other.InverseText &&
+		t.Radius == other.Radius &&
+		t.Spacing == other.Spacing &&
+		t.Backdrop == other.Backdrop &&
+		equalPtr(t.Opacity, other.Opacity) &&
+		equalPtr(t.GradientEnd, other.GradientEnd)
+}
+
+// Clone returns a deep copy so pointer fields are never aliased across updates.
+func (t Theme) Clone() Theme {
+	if t.Opacity != nil {
+		v := *t.Opacity
+		t.Opacity = &v
+	}
+	if t.GradientEnd != nil {
+		v := *t.GradientEnd
+		t.GradientEnd = &v
+	}
+	return t
+}
+
+func equalPtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}

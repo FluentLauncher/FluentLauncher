@@ -23,7 +23,19 @@ func (a *App) shortcutsPage(c *ui.Context) {
 			a.shortcutRecorder(c)
 			return
 		}
-		ui.TextInput(c, &a.shortcutFilter).Height(theme.Space(8)).Placeholder(locales.ShortcutsFilter()).Label(locales.ShortcutsFilter())
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &a.shortcutFilter).Grow(1).Height(theme.Space(8)).Placeholder(locales.ShortcutsFilter()).Label(locales.ShortcutsFilter())
+			resetLabel := locales.ShortcutsResetAll()
+			if a.isConfirming("shortcuts.resetAll") {
+				resetLabel = locales.SettingsConfirmAgain()
+			}
+			if compactButton(c, resetLabel).Clicked() {
+				if a.armOrConfirm("shortcuts.resetAll") {
+					a.settingsDraft.Shortcuts = map[string]shortcuts.Binding{}
+					a.settingsNotice = locales.ShortcutsResetAll()
+				}
+			}
+		})
 		ui.Text(c, locales.ShortcutsCompactHint()).FontSize(theme.FontSize * 0.9).TextColor(theme.TextMuted).Wrap().Tooltip(locales.ShortcutsHint() + "\n" + locales.ShortcutsLocalHint())
 		commands := a.shortcutCommands(a.settingsDraft)
 		scopeOrder := map[shortcuts.Scope]int{shortcuts.Global: 0, shortcuts.Search: 1, shortcuts.Actions: 2, shortcuts.Prompt: 3, shortcuts.Preview: 4}
@@ -223,14 +235,18 @@ func (a *App) shortcutRecorder(c *ui.Context) {
 			a.addRecordedShortcut(command.Scope)
 		}
 	})
+	removeIndex := -1
 	for index, key := range a.shortcutEdit.Keys {
 		c.Key(key)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, key).Grow(1).TextColor(theme.Text)
 			if compactButton(c, locales.CommonDelete()).Clicked() {
-				a.shortcutEdit.Keys = append(a.shortcutEdit.Keys[:index:index], a.shortcutEdit.Keys[index+1:]...)
+				removeIndex = index
 			}
 		})
+	}
+	if removeIndex >= 0 {
+		a.shortcutEdit.Keys = append(a.shortcutEdit.Keys[:removeIndex:removeIndex], a.shortcutEdit.Keys[removeIndex+1:]...)
 	}
 	if a.shortcutEdit.Error != "" {
 		ui.Text(c, a.shortcutEdit.Error).TextColor(theme.Danger).Wrap()

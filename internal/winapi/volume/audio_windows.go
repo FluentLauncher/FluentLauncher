@@ -35,27 +35,32 @@ type State struct {
 func Adjust(deltaSteps float32, stepPercent int) (State, error) {
 	var state State
 	err := withEndpointVolume(func(aev *wca.IAudioEndpointVolume) error {
-		var current float32
-		if err := aev.GetMasterVolumeLevelScalar(&current); err != nil {
-			return err
-		}
-		next := nextLevel(current, deltaSteps, stepPercent)
-		if err := aev.SetMasterVolumeLevelScalar(next, nil); err != nil {
-			return err
-		}
-		muted, err := getMute(aev)
-		if err != nil {
-			return err
-		}
-		if muted {
-			if err := aev.SetMute(false, nil); err != nil {
-				return err
-			}
-		}
-		state = State{Percent: toPercent(next)}
-		return nil
+		var err error
+		state, err = adjustEndpoint(aev, deltaSteps, stepPercent)
+		return err
 	})
 	return state, err
+}
+
+func adjustEndpoint(aev *wca.IAudioEndpointVolume, deltaSteps float32, stepPercent int) (State, error) {
+	var current float32
+	if err := aev.GetMasterVolumeLevelScalar(&current); err != nil {
+		return State{}, err
+	}
+	next := nextLevel(current, deltaSteps, stepPercent)
+	if err := aev.SetMasterVolumeLevelScalar(next, nil); err != nil {
+		return State{}, err
+	}
+	muted, err := getMute(aev)
+	if err != nil {
+		return State{}, err
+	}
+	if muted {
+		if err := aev.SetMute(false, nil); err != nil {
+			return State{}, err
+		}
+	}
+	return State{Percent: toPercent(next)}, nil
 }
 
 // ToggleMute flips the default output device's mute, as clicking the speaker
@@ -159,14 +164,15 @@ func withEndpointVolume(fn func(*wca.IAudioEndpointVolume) error) error {
 	return fn(endpoint)
 }
 
-// coInitialize accepts S_FALSE, which go-ole reports as error 1: the thread
-// already has COM initialized, and CoUninitialize must not be called then.
+// coInitialize initializes STA COM on the current thread. Both S_OK (0) and
+// S_FALSE (1) increment the COM reference count and must be paired with
+// CoUninitialize; only RPC_E_CHANGED_MODE leaves the thread untouched.
 func coInitialize() (owned bool, err error) {
 	hr, _, _ := procCoInitializeEx.Call(0, ole.COINIT_APARTMENTTHREADED)
 	switch uint32(hr) {
-	case 0:
+	case 0, 1: // S_OK, S_FALSE
 		return true, nil
-	case 1, 0x80010106: // S_FALSE, RPC_E_CHANGED_MODE
+	case 0x80010106: // RPC_E_CHANGED_MODE
 		return false, nil
 	default:
 		return false, ole.NewError(hr)
@@ -211,6 +217,32 @@ func (s *audioSession) adjust(deltaSteps float32, stepPercent int) (State, error
 	if s.enumerator == nil {
 		return Adjust(deltaSteps, stepPercent)
 	}
+	state, err := s.adjustOnce(deltaSteps, stepPercent)
+	if err == nil {
+		return state, nil
+	}
+	// Audio service restart or device invalidation can break a cached
+	// enumerator; recreate it once before reporting failure.
+	s.recreateEnumerator()
+	if s.enumerator == nil {
+		return Adjust(deltaSteps, stepPercent)
+	}
+	return s.adjustOnce(deltaSteps, stepPercent)
+}
+
+func (s *audioSession) recreateEnumerator() {
+	if s.enumerator != nil {
+		s.enumerator.Release()
+		s.enumerator = nil
+	}
+	var enumerator *wca.IMMDeviceEnumerator
+	if err := wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, wca.CLSCTX_ALL,
+		wca.IID_IMMDeviceEnumerator, &enumerator); err == nil {
+		s.enumerator = enumerator
+	}
+}
+
+func (s *audioSession) adjustOnce(deltaSteps float32, stepPercent int) (State, error) {
 	var device *wca.IMMDevice
 	if err := s.enumerator.GetDefaultAudioEndpoint(wca.ERender, wca.EConsole, &device); err != nil {
 		return State{}, fmt.Errorf("GetDefaultAudioEndpoint: %w", err)
@@ -223,22 +255,5 @@ func (s *audioSession) adjust(deltaSteps float32, stepPercent int) (State, error
 	}
 	defer aev.Release()
 
-	var current float32
-	if err := aev.GetMasterVolumeLevelScalar(&current); err != nil {
-		return State{}, err
-	}
-	next := nextLevel(current, deltaSteps, stepPercent)
-	if err := aev.SetMasterVolumeLevelScalar(next, nil); err != nil {
-		return State{}, err
-	}
-	muted, err := getMute(aev)
-	if err != nil {
-		return State{}, err
-	}
-	if muted {
-		if err := aev.SetMute(false, nil); err != nil {
-			return State{}, err
-		}
-	}
-	return State{Percent: toPercent(next)}, nil
+	return adjustEndpoint(aev, deltaSteps, stepPercent)
 }

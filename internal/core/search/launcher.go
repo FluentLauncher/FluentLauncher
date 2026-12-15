@@ -25,18 +25,38 @@ func (LauncherCommands) Search(ctx context.Context, q Query, limit int) ([]model
 	if text == "" {
 		return nil, nil
 	}
+	lower := strings.ToLower(text)
+	allowPrefix := len([]rune(lower)) >= 2 || hasNonASCII(lower)
+	score := 0
 	for _, keyword := range []string{"设置", "设置中心", "配置", "settings", "setting", "shezhi", "sz"} {
-		if strings.HasPrefix(strings.ToLower(keyword), strings.ToLower(text)) {
-			return []model.Result{{Entry: model.Entry{
-				ID:       SettingsID,
-				Title:    locales.ResultSettings(),
-				Subtitle: "FluentLauncher",
-				Kind:     model.Command,
-				SourceID: "launcher",
-			}, Score: 30000}}, nil
+		kw := strings.ToLower(keyword)
+		if kw == lower {
+			score = 30000
+			break
+		}
+		if allowPrefix && strings.HasPrefix(kw, lower) && score < 11000 {
+			score = 11000
 		}
 	}
+	if score > 0 {
+		return []model.Result{{Entry: model.Entry{
+			ID:       SettingsID,
+			Title:    locales.ResultSettings(),
+			Subtitle: "FluentLauncher",
+			Kind:     model.Command,
+			SourceID: "launcher",
+		}, Score: score}}, nil
+	}
 	return nil, nil
+}
+
+func hasNonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
 }
 
 const MaxRecent = 10

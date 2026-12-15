@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"unsafe"
@@ -21,6 +22,7 @@ var (
 	user32                       = windows.NewLazySystemDLL("user32.dll")
 	dwmapi                       = windows.NewLazySystemDLL("dwmapi.dll")
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
+	shcore                       = windows.NewLazySystemDLL("shcore.dll")
 	procEnumWindows              = user32.NewProc("EnumWindows")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procIsWindow                 = user32.NewProc("IsWindow")
@@ -31,21 +33,26 @@ var (
 	procGetWindowLongPtrW        = user32.NewProc("GetWindowLongPtrW")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
+	procGetClassNameW            = user32.NewProc("GetClassNameW")
 	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
 	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
 	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	procAttachThreadInput        = user32.NewProc("AttachThreadInput")
+	procMonitorFromWindow        = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW          = user32.NewProc("GetMonitorInfoW")
 	procGetCurrentThreadId       = kernel32.NewProc("GetCurrentThreadId")
 	procDwmGetWindowAttribute    = dwmapi.NewProc("DwmGetWindowAttribute")
+	procGetDpiForMonitor         = shcore.NewProc("GetDpiForMonitor")
 )
 
 const (
-	gwOwner      = 4
-	gwlExStyle   = ^uintptr(19) // -20
-	wsExToolWin  = 0x00000080
-	dwmwaCloaked = 14
-	swRestore    = 9
-	swShow       = 5
+	gwOwner        = 4
+	gwlExStyle     = ^uintptr(19) // -20
+	wsExToolWin    = 0x00000080
+	wsExNoActivate = 0x08000000
+	dwmwaCloaked   = 14
+	swRestore      = 9
+	swShow         = 5
 )
 
 // enumState is the per-call state the shared enumeration callback reads
@@ -121,7 +128,10 @@ func switchable(hwnd uintptr, self uint32) (string, uint32, bool) {
 		return "", 0, false
 	}
 	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-	if style&wsExToolWin != 0 {
+	if style&(wsExToolWin|wsExNoActivate) != 0 {
+		return "", 0, false
+	}
+	if isDesktopShellWindow(hwnd) {
 		return "", 0, false
 	}
 	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
@@ -166,6 +176,9 @@ func processPath(pid uint32, buffer []uint16) string {
 // Activate restores and foregrounds a window, or explains why Windows
 // refused the foreground switch.
 func Activate(handleText string) model.Outcome {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	value, err := strconv.ParseUint(handleText, 10, 64)
 	if err != nil || value == 0 || !boolCall(procIsWindow, uintptr(value)) {
 		return model.Outcome{Error: locales.WinClosedError()}
@@ -196,6 +209,64 @@ func Activate(handleText string) model.Outcome {
 		return model.Outcome{Succeeded: true}
 	}
 	return model.Outcome{Error: locales.WinForegroundDenied()}
+}
+
+type winRect struct {
+	Left, Top, Right, Bottom int32
+}
+
+type monitorInfoEx struct {
+	CbSize    uint32
+	RcMonitor winRect
+	RcWork    winRect
+	DwFlags   uint32
+	SzDevice  [32]uint16
+}
+
+// ForegroundMonitor identifies the monitor hosting the current foreground
+// window (ignoring windows owned by this process). It returns the monitor
+// handle, device name (e.g. \\.\DISPLAY1) and center coordinates in DIPs.
+func ForegroundMonitor() (hmon uintptr, device string, centerDIPX, centerDIPY int, ok bool) {
+	hwnd, _, _ := procGetForegroundWindow.Call()
+	if hwnd == 0 || !boolCall(procIsWindow, hwnd) {
+		return 0, "", 0, 0, false
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 || pid == windows.GetCurrentProcessId() {
+		return 0, "", 0, 0, false
+	}
+	const monitorDefaultToNearest = 2
+	hmon, _, _ = procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+	if hmon == 0 {
+		return 0, "", 0, 0, false
+	}
+	var info monitorInfoEx
+	info.CbSize = uint32(unsafe.Sizeof(info))
+	if r, _, _ := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&info))); r == 0 {
+		return hmon, "", 0, 0, false
+	}
+	scale := 1.0
+	var dx, dy uint32
+	if r, _, _ := procGetDpiForMonitor.Call(hmon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r == 0 && dx > 0 {
+		scale = float64(dx) / 96.0
+	}
+	cx := float64(info.RcMonitor.Left+info.RcMonitor.Right) / 2.0 / scale
+	cy := float64(info.RcMonitor.Top+info.RcMonitor.Bottom) / 2.0 / scale
+	return hmon, windows.UTF16ToString(info.SzDevice[:]), int(cx), int(cy), true
+}
+
+func isDesktopShellWindow(hwnd uintptr) bool {
+	var buf [64]uint16
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return false
+	}
+	switch windows.UTF16ToString(buf[:n]) {
+	case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+		return true
+	}
+	return false
 }
 
 func boolCall(proc *windows.LazyProc, args ...uintptr) bool {

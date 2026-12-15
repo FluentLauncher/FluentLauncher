@@ -78,14 +78,12 @@ func (a *App) panelSizePreview(c *ui.Context) {
 			p.Fill(desk, theme.Background.Alpha(0.35), 6)
 			p.Stroke(desk, theme.Border, 6, 1)
 			panel := ui.Rect{X: r.X + panelX, Y: r.Y + panelY, W: panelWidth, H: panelHeight}
-			p.Clip(panel, 4, func() {
-				// Mica's miniature uses its opaque theme fallback; the native
-				// system backdrop cannot be embedded inside a painted preview.
-				if a.settingsDraft.Theme.Background == settings.BackgroundMica || a.settingsDraft.Theme.Background == settings.BackgroundAcrylic {
-					a.drawBackgroundPlate(p, panel, theme, a.settingsDraft.Theme, false)
-				} else {
-					p.Fill(panel, theme.Accent.Alpha(0.14), 4)
-				}
+			panelRadius := max(float32(a.settingsDraft.Theme.CornerRadius)*scale, 2)
+			p.Clip(panel, panelRadius, func() {
+				// Render the draft background across all modes (solid, gradient,
+				// image, acrylic, and mica fallback) so the miniature matches
+				// the real launcher surface.
+				a.drawBackgroundPlate(p, panel, theme, a.settingsDraft.Theme, false)
 				// The miniature keeps the panel's real proportions: the
 				// search field's height, the result rows' height, and as
 				// many rows as the window height leaves room for, so that
@@ -123,7 +121,7 @@ func (a *App) panelSizePreview(c *ui.Context) {
 				p.Fill(ui.Rect{X: panel.X + 4, Y: panel.Y + panel.H - footerH/2, W: panel.W * 0.4, H: 2},
 					theme.TextMuted.Alpha(0.4), 1)
 			})
-			p.Stroke(panel, theme.Accent, 4, 1.5)
+			p.Stroke(panel, theme.Accent, panelRadius, 1.5)
 			// The grips, on the edges the pointer resizes by.
 			grip := theme.Accent.Alpha(0.6)
 			p.Fill(ui.Rect{X: panel.X + panel.W - 1.5, Y: panel.Y + 10, W: 3, H: max(panel.H-20, 0)}, grip, 1.5)

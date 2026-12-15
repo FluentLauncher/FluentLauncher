@@ -136,7 +136,24 @@ func TestCommandProcessBudget(t *testing.T) {
 	if err := m.ExecuteCommand(context.Background(), first.Manifest.ID, "write"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.ExecuteCommand(context.Background(), second.Manifest.ID, "write"); err == nil {
-		t.Fatal("process budget ignored")
+	// When the existing process is idle, LRU eviction reclaims it so the new
+	// command succeeds while keeping active processes within MaxActiveProcesses.
+	if err := m.ExecuteCommand(context.Background(), second.Manifest.ID, "write"); err != nil {
+		t.Fatalf("expected LRU eviction of idle session, got error: %v", err)
 	}
+	m.mu.Lock()
+	activeCount := len(m.sessions)
+	_, firstAlive := m.sessions[first.Manifest.ID]
+	// Hold second busy to verify the hard budget still rejects when nothing is idle.
+	m.sessions[second.Manifest.ID].busy++
+	m.mu.Unlock()
+	if activeCount != 1 || firstAlive {
+		t.Fatalf("budget exceeded after LRU eviction: count=%d firstAlive=%v", activeCount, firstAlive)
+	}
+	if err := m.ExecuteCommand(context.Background(), first.Manifest.ID, "write"); err == nil {
+		t.Fatal("process budget ignored when all sessions are busy")
+	}
+	m.mu.Lock()
+	m.sessions[second.Manifest.ID].busy--
+	m.mu.Unlock()
 }

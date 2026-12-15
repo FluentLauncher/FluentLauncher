@@ -260,7 +260,7 @@ func (f *FileIndex) refresh(ctx context.Context, options settings.FileIndexOptio
 	f.mu.Lock()
 	previous := f.persisted
 	f.mu.Unlock()
-	full := request.full || previous == nil || len(previous) >= options.MaxEntries
+	full := request.full || previous == nil
 	roots := coalesceDirectories(options.Directories)
 	if !full {
 		roots = coalesceDirectories(request.dirs)
@@ -279,8 +279,13 @@ func (f *FileIndex) refresh(ctx context.Context, options settings.FileIndexOptio
 		}
 	}
 	added, removed := indexChanges(previous, current, scopes)
-	if !full && (len(current) >= options.MaxEntries || len(previous)-len(removed)+len(added) > options.MaxEntries) {
-		return f.refresh(ctx, options, indexRequest{full: true})
+	if !full && len(previous)-len(removed)+len(added) > options.MaxEntries {
+		// Trim incremental additions to respect MaxEntries instead of forcing
+		// a full-disk rescan on every edit when the index is already at capacity.
+		allowed := max(options.MaxEntries-(len(previous)-len(removed)), 0)
+		if allowed < len(added) {
+			added = added[:allowed]
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -307,13 +312,17 @@ func (f *FileIndex) refresh(ctx context.Context, options settings.FileIndexOptio
 	if full {
 		f.persisted = current
 	} else {
+		next := make(map[string]model.Entry, len(previous)-len(removed)+len(added))
+		for k, v := range previous {
+			next[k] = v
+		}
 		for _, path := range removed {
-			delete(previous, strings.ToLower(path))
+			delete(next, strings.ToLower(path))
 		}
 		for _, entry := range added {
-			previous[strings.ToLower(entry.LaunchTarget)] = entry
+			next[strings.ToLower(entry.LaunchTarget)] = entry
 		}
-		f.persisted = previous
+		f.persisted = next
 	}
 	snapshot, callback := f.persisted, f.onUpdate
 	active := !f.closed && ctx.Err() == nil

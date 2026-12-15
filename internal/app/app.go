@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"fluentlauncher/internal/bundled"
@@ -135,18 +136,16 @@ type App struct {
 	listHoverNext int
 	brandIcon     *ui.Bitmap
 
-	selectOpen        string
-	market            marketplaceState
+	selectOpen          string
+	confirmKey          string
+	confirmAt           time.Time
+	fileIndexBusy       bool
+	market              marketplaceState
 	official          officialState
 	lastPreview       settings.ThemeSettings
-	blurSlider        float64
-	blurSliderInt     int
-	sizeDragging      bool
-	sizeDragWidth     float64
-	sizeDragHeight    float64
-	sizeDragPanelX    float32
-	sizeDragPanelY    float32
-	trayClickAt       time.Time
+	blurSlider          float64
+	blurSliderInt       int
+	trayClickAt         time.Time
 	anchorTimer         *time.Timer
 	settingsSaveTimer   *time.Timer
 	settingsSavePending bool
@@ -264,7 +263,7 @@ func (a *App) ready() {
 	a.applyLanguage()
 	// Views rebuild themselves when the language changes; what the app set
 	// once — window titles and the tray menu — it sets again here.
-	mygo.App.OnLocaleChanged(func(string) {
+	mygo.App.OnLocaleChanged(func(loc string) {
 		if a.settingsWin != nil {
 			a.settingsWin.SetTitle(locales.SettingsWindowTitle())
 		}
@@ -273,6 +272,12 @@ func (a *App) ready() {
 		}
 		if a.tray != nil {
 			a.tray.SetMenu(a.trayMenu())
+		}
+		if a.plugins != nil {
+			if loc == "" {
+				loc = i18n.Locale()
+			}
+			a.plugins.SetLocale(loc)
 		}
 	})
 
@@ -311,22 +316,10 @@ func (a *App) ready() {
 	// display at 150% needs 42 pixels, and asking for 28 and stretching them is
 	// what made the icons look soft next to the desktop's.
 	a.iconSize = 32
-	a.iconPixels = 32
-	a.scaleFactor = 1
-	for _, display := range mygo.Screen.Displays() {
-		if display.ScaleFactor > a.scaleFactor {
-			a.scaleFactor = display.ScaleFactor
-		}
-	}
-	a.iconPixels = int(float64(a.iconSize)*a.scaleFactor + 0.5)
-	a.iconPixels = min(max(a.iconPixels, a.iconSize), 256)
-	a.workArea = layout.WorkArea{Width: 1920, Height: 1080}
-	if display := mygo.Screen.PrimaryDisplay(); display.WorkArea.Width > 0 && display.WorkArea.Height > 0 {
-		a.workArea = layout.WorkArea{
-			X: display.WorkArea.X, Y: display.WorkArea.Y,
-			Width: display.WorkArea.Width, Height: display.WorkArea.Height,
-		}
-	}
+	a.refreshDisplayMetrics()
+	mygo.Screen.OnDisplaysChanged(func() {
+		a.publishUpdate(func() { a.refreshDisplayMetrics() })
+	})
 	a.rebuildCustom()
 	a.winProvider = &windowProvider{}
 	a.providers = []search.Provider{
@@ -351,7 +344,7 @@ func (a *App) ready() {
 		Frameless:     true,
 		Transparent:   true,
 		Vibrancy:      mygo.VibrancyMica,
-		CornerRadius:  16,
+		CornerRadius:  max(int(a.settings.Theme.CornerRadius), 0),
 		Width:         a.settings.Width,
 		Height:        a.settings.Height,
 		DisableResize: true,
@@ -660,9 +653,12 @@ func (a *App) positionPanelSize(width, height int, anchorX, anchorY float64) {
 	// SetBounds converts with the scale of the monitor the rectangle is on,
 	// so a work area in DIPs places the panel right across mixed scales.
 	var display mygo.Display
-	if a.settings.Placement == settings.PlacementPrimaryScreen {
+	switch a.settings.Placement {
+	case settings.PlacementPrimaryScreen:
 		display = mygo.Screen.PrimaryDisplay()
-	} else {
+	case settings.PlacementActiveScreen:
+		display = activeWindowDisplay()
+	default:
 		display = mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	}
 	work := display.WorkArea
@@ -1456,6 +1452,15 @@ func (a *App) clampToWorkArea(win *mygo.Window) {
 func (a *App) close() {
 	a.closeAllPluginViews()
 	a.flushPluginSettings()
+	if a.catalogTimer != nil {
+		a.catalogTimer.Stop()
+	}
+	if a.anchorTimer != nil {
+		a.anchorTimer.Stop()
+	}
+	if a.settingsSaveTimer != nil {
+		a.settingsSaveTimer.Stop()
+	}
 	if a.diagnosticTimer != nil {
 		a.diagnosticTimer.Stop()
 	}
@@ -1489,6 +1494,65 @@ func (a *App) close() {
 	if a.plugins != nil {
 		a.plugins.Dispose()
 	}
+}
+
+func (a *App) refreshDisplayMetrics() {
+	if a.iconSize <= 0 {
+		a.iconSize = 32
+	}
+	scale := 1.0
+	for _, display := range mygo.Screen.Displays() {
+		if display.ScaleFactor > scale {
+			scale = display.ScaleFactor
+		}
+	}
+	a.scaleFactor = scale
+	pixels := int(float64(a.iconSize)*a.scaleFactor + 0.5)
+	a.iconPixels = min(max(pixels, a.iconSize), 256)
+	if a.workArea.Width <= 0 || a.workArea.Height <= 0 {
+		a.workArea = layout.WorkArea{Width: 1920, Height: 1080}
+	}
+	if display := mygo.Screen.PrimaryDisplay(); display.WorkArea.Width > 0 && display.WorkArea.Height > 0 {
+		a.workArea = layout.WorkArea{
+			X: display.WorkArea.X, Y: display.WorkArea.Y,
+			Width: display.WorkArea.Width, Height: display.WorkArea.Height,
+		}
+	}
+}
+
+func (a *App) isConfirming(key string) bool {
+	if a.confirmKey != key {
+		return false
+	}
+	if time.Since(a.confirmAt) > 5*time.Second {
+		a.confirmKey = ""
+		return false
+	}
+	return true
+}
+
+func (a *App) armOrConfirm(key string) bool {
+	if a.isConfirming(key) {
+		a.confirmKey = ""
+		return true
+	}
+	a.confirmKey = key
+	a.confirmAt = time.Now()
+	return false
+}
+
+func activeWindowDisplay() mygo.Display {
+	if hmon, device, cx, cy, ok := windowlist.ForegroundMonitor(); ok {
+		for _, d := range mygo.Screen.Displays() {
+			if (hmon != 0 && d.ID == int64(hmon)) || (device != "" && strings.EqualFold(d.Label, device)) {
+				return d
+			}
+		}
+		if d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: cx, Y: cy}); d.WorkArea.Width > 0 && d.WorkArea.Height > 0 {
+			return d
+		}
+	}
+	return mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 }
 
 // indexedProvider adapts one in-memory engine to the provider protocol.

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,7 +39,8 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 				continue
 			}
 			if err != nil {
-				return nil, err
+				slog.Warn("file scan skipped root", "path", path, "err", err)
+				continue
 			}
 			if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 				continue
@@ -76,7 +78,8 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 			continue
 		}
 		if err != nil {
-			return nil, err
+			slog.Warn("file scan skipped directory stat", "path", directory, "err", err)
+			continue
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !info.IsDir() {
 			continue
@@ -86,7 +89,8 @@ func scanPaths(ctx context.Context, options settings.FileIndexOptions, roots []s
 			continue
 		}
 		if err != nil {
-			return nil, err
+			slog.Warn("file scan skipped directory read", "path", directory, "err", err)
+			continue
 		}
 		for _, item := range items {
 			if err := ctx.Err(); err != nil {

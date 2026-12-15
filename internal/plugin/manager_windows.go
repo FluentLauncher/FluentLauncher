@@ -348,11 +348,16 @@ func (m *Manager) searchOne(ctx context.Context, registration protocol.Registrat
 		m.mu.Unlock()
 		return []model.Result{errorResult(id, registration.Manifest.Name, locales.PluginPausedByFailures())}
 	}
+	var evicted detached
+	var hasEvicted bool
 	sess := m.sessions[id]
 	if sess == nil {
 		if len(m.sessions) >= options.MaxActiveProcesses {
-			m.mu.Unlock()
-			return []model.Result{errorResult(id, registration.Manifest.Name, locales.PluginActiveProcessLimit())}
+			evicted, hasEvicted = m.evictIdleLocked(id)
+			if !hasEvicted {
+				m.mu.Unlock()
+				return []model.Result{errorResult(id, registration.Manifest.Name, locales.PluginActiveProcessLimit())}
+			}
 		}
 		sess = &session{client: m.newClient(registration)}
 		if m.theme != nil {
@@ -366,6 +371,9 @@ func (m *Manager) searchOne(ctx context.Context, registration protocol.Registrat
 	}
 	sess.busy++
 	m.mu.Unlock()
+	if hasEvicted {
+		go m.closeSession(evicted, false)
+	}
 
 	queryStarted := time.Now()
 	response, err := sess.client.Query(ctx, protocol.Query{
@@ -528,11 +536,16 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginID, commandID string
 		m.mu.Unlock()
 		return nil
 	}
+	var evicted detached
+	var hasEvicted bool
 	sess := m.sessions[pluginID]
 	if sess == nil {
 		if len(m.sessions) >= m.options.MaxActiveProcesses {
-			m.mu.Unlock()
-			return errors.New(locales.PluginActiveProcessLimit())
+			evicted, hasEvicted = m.evictIdleLocked(pluginID)
+			if !hasEvicted {
+				m.mu.Unlock()
+				return errors.New(locales.PluginActiveProcessLimit())
+			}
 		}
 		sess = &session{client: m.newClient(registration)}
 		if m.theme != nil {
@@ -548,6 +561,9 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginID, commandID string
 	sess.busy++
 	timeout := time.Duration(m.options.QueryTimeoutMs) * time.Millisecond
 	m.mu.Unlock()
+	if hasEvicted {
+		go m.closeSession(evicted, false)
+	}
 	err := sess.client.ExecuteCommand(ctx, commandID, timeout)
 	m.mu.Lock()
 	delete(m.commandActive, key)
@@ -663,7 +679,11 @@ func (m *Manager) acquireViewSession(pluginID string, allowStart bool) (*session
 			return nil, 0, errors.New(locales.PluginProcessRecycled())
 		}
 		if len(m.sessions) >= m.options.MaxActiveProcesses {
-			return nil, 0, errors.New(locales.PluginActiveProcessLimit())
+			evicted, ok := m.evictIdleLocked(pluginID)
+			if !ok {
+				return nil, 0, errors.New(locales.PluginActiveProcessLimit())
+			}
+			go m.closeSession(evicted, false)
 		}
 		sess = &session{client: m.newClient(registration), activeViews: map[string]bool{}}
 		if m.theme != nil {
@@ -725,10 +745,82 @@ func (m *Manager) Restart(id string) {
 	item := m.detachLocked(id)
 	delete(m.paused, id)
 	delete(m.history, id)
+	var bgReg *protocol.Registration
+	if !m.disposed && containsFold(m.options.EnabledIDs, id) {
+		for _, reg := range m.installed {
+			if reg.Manifest.ID == id && reg.Manifest.BackgroundStartup {
+				r := reg
+				bgReg = &r
+				break
+			}
+		}
+	}
 	m.mu.Unlock()
 	// No history: a restart is a clean slate, including the page's numbers.
 	m.closeSession(item, false)
+	if bgReg != nil {
+		go m.startBackground(*bgReg)
+	}
 	m.commandsChanged()
+}
+
+// SetLocale broadcasts a launcher UI language change to every running plugin
+// that advertises the "locale" capability without waking stopped plugins.
+func (m *Manager) SetLocale(locale string) {
+	if locale == "" {
+		return
+	}
+	m.mu.Lock()
+	clients := make([]*Client, 0, len(m.sessions))
+	for _, sess := range m.sessions {
+		clients = append(clients, sess.client)
+	}
+	m.mu.Unlock()
+	for _, client := range clients {
+		go func(c *Client) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			c.NotifyLocale(ctx, locale)
+		}(client)
+	}
+}
+
+// evictIdleLocked detaches the least-recently-used idle session (busy == 0 and
+// no open views) so a new plugin can start without failing on MaxActiveProcesses.
+// Background-startup plugins are spared unless no non-background idle session exists.
+func (m *Manager) evictIdleLocked(excludeID string) (detached, bool) {
+	bgIDs := make(map[string]bool, len(m.installed))
+	for _, reg := range m.installed {
+		if reg.Manifest.BackgroundStartup {
+			bgIDs[reg.Manifest.ID] = true
+		}
+	}
+	pick := func(allowBackground bool) string {
+		var victimID string
+		var oldest time.Time
+		for id, sess := range m.sessions {
+			if id == excludeID || sess.busy > 0 || len(sess.activeViews) > 0 {
+				continue
+			}
+			if !allowBackground && bgIDs[id] {
+				continue
+			}
+			lastUsed := sess.client.Stats().LastUsed
+			if victimID == "" || lastUsed.Before(oldest) {
+				victimID = id
+				oldest = lastUsed
+			}
+		}
+		return victimID
+	}
+	victim := pick(false)
+	if victim == "" {
+		victim = pick(true)
+	}
+	if victim == "" {
+		return detached{}, false
+	}
+	return m.detachLocked(victim), true
 }
 
 // Stop ends a plugin's process. It waits for a query in flight to finish,

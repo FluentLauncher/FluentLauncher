@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -82,6 +81,9 @@ func (c *Catalog) Discover(ctx context.Context) ([]model.Entry, error) {
 			return nil, err
 		}
 		if app.Name == "" || app.Path == "" {
+			continue
+		}
+		if !options.IncludeStoreApps && isStoreApp(app.ID) {
 			continue
 		}
 		installedNames[strings.ToLower(app.Name)] = true
@@ -160,7 +162,7 @@ func scanRoot(ctx context.Context, root string, recursive bool, skipNames map[st
 			if path != root && !recursive {
 				return filepath.SkipDir
 			}
-			if d.Type()&os.ModeSymlink != 0 {
+			if d.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 				return filepath.SkipDir
 			}
 			return nil
@@ -283,7 +285,25 @@ func (c *Catalog) Close() {
 	}
 }
 
-var errNoApplication = errors.New(locales.LaunchNotLaunchable())
+func isStoreApp(appID string) bool {
+	return appID != "" && !strings.ContainsAny(appID, `\/`) && strings.Contains(appID, "!")
+}
+
+func startMenuRoots() []string {
+	var roots []string
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Programs, windows.FOLDERID_CommonPrograms} {
+		if path, err := windows.KnownFolderPath(id, windows.KF_FLAG_DEFAULT); err == nil && path != "" {
+			roots = append(roots, path)
+		}
+	}
+	if len(roots) > 0 {
+		return roots
+	}
+	return []string{
+		filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs"),
+		filepath.Join(os.Getenv("ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs"),
+	}
+}
 
 // Watch starts coarse hints-only watches on the application roots. A change
 // means "rediscover", not which file changed; the app debounces it.
@@ -298,12 +318,15 @@ func (c *Catalog) Watch(ctx context.Context) {
 	options := c.options
 	c.mu.Unlock()
 
-	roots := []struct {
+	var roots []struct {
 		path      string
 		recursive bool
-	}{
-		{filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs"), true},
-		{filepath.Join(os.Getenv("ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs"), true},
+	}
+	for _, root := range startMenuRoots() {
+		roots = append(roots, struct {
+			path      string
+			recursive bool
+		}{root, true})
 	}
 	for _, root := range desktopRoots() {
 		roots = append(roots, struct {

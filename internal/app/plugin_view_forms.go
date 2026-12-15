@@ -338,8 +338,9 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 				}
 				ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
-					ui.Select(c, ptr, labels).Label(ctrl.Title).Disabled(ctrl.Disabled).OnChange(func() {
-						val := optionValueForLabel(ctrl.Options, *ptr)
+					a.themedSelectInline(c, "pv-sel:"+sess.id+":"+ctrl.ID, ctrl.Title, labels, *ptr, 180, ctrl.Disabled, func(chosen string) {
+						*ptr = chosen
+						val := optionValueForLabel(ctrl.Options, chosen)
 						a.dispatchPluginViewEvent(sess, protocol.ViewEventChange, ctrl.ID, val)
 					})
 				})
@@ -347,7 +348,7 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 					ui.Text(c, ctrl.Description).FontSize(theme.FontSize * 0.85).TextColor(theme.TextMuted).Wrap()
 				}
 
-			case protocol.ControlText:
+			case protocol.ControlText, protocol.ControlSecret:
 				if sess.ctrlTexts == nil {
 					sess.ctrlTexts = map[string]*string{}
 				}
@@ -357,9 +358,13 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 					ptr = &v
 					sess.ctrlTexts[ctrl.ID] = ptr
 				}
+				isSecret := ctrl.Kind == protocol.ControlSecret
 				if ctrl.Span >= 2 {
 					ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Wrap()
 					in := ui.TextInput(c, ptr).FillWidth().Placeholder(ctrl.Placeholder).Label(ctrl.Title).Disabled(ctrl.Disabled)
+					if isSecret {
+						in.Password()
+					}
 					in.OnChange(func() {
 						a.dispatchCoalescedControlChange(sess, ctrl.ID, *ptr)
 					})
@@ -367,6 +372,9 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 					ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, ctrl.Title).Bold().FontSize(theme.FontSize * 0.95).TextColor(theme.Text).Grow(1).MinWidth(0).Wrap()
 						in := ui.TextInput(c, ptr).Width(180).Placeholder(ctrl.Placeholder).Label(ctrl.Title).Disabled(ctrl.Disabled)
+						if isSecret {
+							in.Password()
+						}
 						in.OnChange(func() {
 							a.dispatchCoalescedControlChange(sess, ctrl.ID, *ptr)
 						})
@@ -529,8 +537,11 @@ func (a *App) closeEmbeddedSettingsView() {
 	sess := a.market.settingsSess
 	a.market.settingsSess = nil
 	a.market.settingsSessKey = ""
-	if sess != nil && a.plugins != nil {
-		go a.plugins.CloseView(context.Background(), sess.pluginID, sess.id)
+	if sess != nil {
+		sess.stopTimers()
+		if a.plugins != nil {
+			go a.plugins.CloseView(context.Background(), sess.pluginID, sess.id)
+		}
 	}
 }
 
@@ -628,7 +639,7 @@ func (a *App) renderEmbeddedSettingsView(c *ui.Context, theme *ui.Theme, manifes
 				a.drawViewActionButton(c, theme, sess, act, true)
 			}
 			if vm.Detachable {
-				pop := ui.ButtonBase(c).Padding(4, 9).Radius(6).Shrink(0).Label("独立窗口")
+				pop := ui.ButtonBase(c).Padding(4, 9).Radius(6).Shrink(0).Label(locales.PluginViewDetach()).Tooltip(locales.PluginViewDetachTooltip())
 				if pop.Hovered() {
 					pop.Background(theme.SurfaceHover)
 				} else {

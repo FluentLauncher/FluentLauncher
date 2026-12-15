@@ -45,10 +45,12 @@ func (c *ConfigStore) Load() (settings.LauncherSettings, error) {
 		}
 		value := settings.Default()
 		if err := json.Unmarshal(data, &value); err != nil {
+			backupInvalidConfig(c.path, data)
 			return settings.LauncherSettings{}, err
 		}
 		value.Normalize()
 		if err := value.Validate(); err != nil {
+			backupInvalidConfig(c.path, data)
 			return settings.LauncherSettings{}, err
 		}
 		c.value = value
@@ -114,20 +116,19 @@ func (c *ConfigStore) write(value settings.LauncherSettings) error {
 		temp.Close()
 		return err
 	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
 	if err := temp.Close(); err != nil {
 		return err
 	}
 	return replaceFile(name, c.path)
 }
 
-func replaceFile(source, destination string) error {
-	if err := os.Rename(source, destination); err == nil {
-		return nil
-	}
-	if err := os.Remove(destination); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return os.Rename(source, destination)
+func backupInvalidConfig(path string, data []byte) {
+	backup := path + ".bak"
+	_ = os.WriteFile(backup, data, 0o600)
 }
 
 // ConfigurationPackage is the JSON import/export shape used by the C#

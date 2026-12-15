@@ -27,6 +27,7 @@ const (
 	ControlSelect = "select"
 	ControlNumber = "number"
 	ControlText   = "text"
+	ControlSecret = "secret"
 	ControlChips  = "chips"
 	ControlColor  = "color"
 )

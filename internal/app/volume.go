@@ -70,8 +70,8 @@ func (a *App) createVolumeOverlay() {
 		log.Printf("volume overlay: %v", err)
 	}
 	// The overlay blurs what is behind it, as the system's own volume flyout
-	// does, so that it reads on any wallpaper.
-	if err := glass.SetBlur(a.volumeWin.NativeHandle(), true); err != nil {
+	// does, so that it reads on any wallpaper. Skip blur under high contrast.
+	if err := glass.SetBlur(a.volumeWin.NativeHandle(), !mygo.Theme.Preferences().HighContrast); err != nil {
 		log.Printf("volume overlay: %v", err)
 	}
 	// Windows rounds the window and clips the blur to its corners; its own
@@ -106,7 +106,7 @@ func (a *App) volumeView(c *ui.Context) {
 	plate.Children(func() {
 		speaker := ui.ButtonBase(c).Size(30, 28).Radius(theme.Radius).Label(locales.VolumeToggleMute())
 		speaker.Children(func() {
-			ui.Icon(c, volumeIconFor(percent, a.volumeMuted)).FontSize(18).TextColor(label)
+			ui.Icon(c, volumeIconFor(percent, a.volumeMuted)).FontSize(theme.FontSize * 1.15).TextColor(label)
 		})
 		if speaker.Hovered() {
 			speaker.Background(theme.SurfaceHover)
@@ -117,7 +117,7 @@ func (a *App) volumeView(c *ui.Context) {
 		ui.Box(c).Grow(1).Height(5).Radius(2.5).Background(theme.Border.Alpha(0.6)).Children(func() {
 			ui.Box(c).WidthPercent(float32(percent)).Height(5).Radius(2.5).Background(fill)
 		})
-		ui.Text(c, strconv.Itoa(percent)).FontSize(13).TextColor(label).Width(26)
+		ui.Text(c, strconv.Itoa(percent)).FontSize(theme.FontSize * 0.85).TextColor(label).Width(26)
 	})
 	// The overlay stays while the pointer is on it, so the speaker can be
 	// reached before it hides.

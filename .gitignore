@@ -1,5 +1,11 @@
 /build/
 /.mygo/
+/.tmp/
 mygo_windows_*.syso
 *.log
+*.exe
+*.dll
+!internal/bundled/Sqlitecore.dll
+*.key
+*.pem
 /tmp-*.ps1

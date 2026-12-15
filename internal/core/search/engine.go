@@ -71,6 +71,7 @@ func (e *Engine) ReplaceEntries(entries []model.Entry, profiles map[string]model
 	previous, previousIDs := e.entries, e.byID
 	e.mu.RUnlock()
 
+	normProfiles := normalizeProfiles(profiles)
 	next := make([]indexedEntry, 0, len(entries))
 	byID := make(map[string]int, len(entries))
 	for _, entry := range entries {
@@ -83,8 +84,9 @@ func (e *Engine) ReplaceEntries(entries []model.Entry, profiles map[string]model
 			old = previous[i]
 		}
 		byID[key] = len(next)
-		next = append(next, prepare(key, entry, profiles[key], old))
-		if profiles[key].Alias != "" {
+		profile := normProfiles[key]
+		next = append(next, prepare(key, entry, profile, old))
+		if profile.Alias != "" {
 			e.hasAliasRules.Store(true)
 		}
 	}
@@ -110,15 +112,32 @@ func (e *Engine) UpdateProfile(profile model.Profile) {
 }
 
 func (e *Engine) UpdateProfiles(profiles map[string]model.Profile) {
+	normProfiles := normalizeProfiles(profiles)
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for i := range e.entries {
 		entry := &e.entries[i]
-		if profiles[entry.id].Alias != "" {
+		profile := normProfiles[entry.id]
+		if profile.Alias != "" {
 			e.hasAliasRules.Store(true)
 		}
-		entry.rule.Store(makePersonalRule(profiles[entry.id]))
+		entry.rule.Store(makePersonalRule(profile))
 	}
+}
+
+func normalizeProfiles(profiles map[string]model.Profile) map[string]model.Profile {
+	if len(profiles) == 0 {
+		return nil
+	}
+	norm := make(map[string]model.Profile, len(profiles))
+	for k, v := range profiles {
+		key := strings.ToLower(k)
+		if key == "" && v.EntryID != "" {
+			key = strings.ToLower(v.EntryID)
+		}
+		norm[key] = v
+	}
+	return norm
 }
 
 // Search returns the best matches, hidden entries excluded.

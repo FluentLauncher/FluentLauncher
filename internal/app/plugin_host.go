@@ -99,6 +99,7 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 			Key    string                     `json:"key"`
 			Value  json.RawMessage            `json:"value"`
 			Values map[string]json.RawMessage `json:"values"`
+			Silent bool                       `json:"silent,omitempty"`
 		}
 		if json.Unmarshal(params, &request) != nil || (request.Key == "" && len(request.Values) == 0) {
 			return nil, invalidServiceParams()
@@ -106,18 +107,44 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 		if request.Key != "" {
 			err = h.store.SetIf(h.registration.Manifest, request.Key, request.Value, func() bool { return ctx.Err() == nil })
 		} else {
-			for k, v := range request.Values {
-				if err = h.store.SetIf(h.registration.Manifest, k, v, func() bool { return ctx.Err() == nil }); err != nil {
-					break
-				}
-			}
+			err = h.store.SetManyIf(h.registration.Manifest, request.Values, func() bool { return ctx.Err() == nil })
 		}
 		if err == nil {
 			err = ctx.Err()
 		}
-		if err == nil {
+		if err == nil && !request.Silent {
 			h.app.plugins.SettingsChanged(h.registration.Manifest.ID)
 		}
+	case "secrets.get":
+		var request struct {
+			Key string `json:"key"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.Key) == "" {
+			return nil, invalidServiceParams()
+		}
+		value, found, getErr := h.store.GetSecret(h.registration.Manifest.ID, request.Key)
+		if getErr != nil {
+			err = getErr
+		} else {
+			return map[string]any{"value": value, "found": found}, nil
+		}
+	case "secrets.set":
+		var request struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.Key) == "" {
+			return nil, invalidServiceParams()
+		}
+		err = h.store.SetSecret(h.registration.Manifest.ID, request.Key, request.Value)
+	case "secrets.delete":
+		var request struct {
+			Key string `json:"key"`
+		}
+		if json.Unmarshal(params, &request) != nil || strings.TrimSpace(request.Key) == "" {
+			return nil, invalidServiceParams()
+		}
+		err = h.store.DeleteSecret(h.registration.Manifest.ID, request.Key)
 	case "clipboard.readText":
 		text := mygo.Clipboard.ReadText()
 		if len(text) > 1<<20 {

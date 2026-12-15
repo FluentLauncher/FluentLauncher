@@ -373,17 +373,42 @@ func extractPackage(source, destination string) error {
 }
 
 func copyDirectory(source, destination string) error {
+	var count int
+	var total int64
 	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if entry.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return errors.New(locales.PluginPackageSymlink())
 		}
 		relative, err := filepath.Rel(source, path)
 		if err != nil {
 			return err
 		}
+		if relative != "." {
+			count++
+			if count > maxPackageEntries {
+				return errors.New(locales.PluginPackageTooManyEntries())
+			}
+		}
 		target := filepath.Join(destination, relative)
+		if !inside(destination, target) {
+			return errors.New(locales.PluginPackagePathOutside())
+		}
 		if entry.IsDir() {
 			return os.MkdirAll(target, 0o755)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxPackageFile {
+			return errors.New(locales.PluginPackageFileTooLarge())
+		}
+		total += info.Size()
+		if total > maxPackageBytes {
+			return errors.New(locales.PluginPackageSizeLimit())
 		}
 		input, err := os.Open(path)
 		if err != nil {
@@ -394,7 +419,7 @@ func copyDirectory(source, destination string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(output, input)
+		_, copyErr := io.Copy(output, io.LimitReader(input, maxPackageFile+1))
 		closeErr := output.Close()
 		if copyErr != nil {
 			return copyErr

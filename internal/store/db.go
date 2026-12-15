@@ -135,6 +135,13 @@ func (d *DB) initialize(ctx context.Context) error {
 			last_used_at TEXT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS file_index (path TEXT PRIMARY KEY, title TEXT NOT NULL, is_directory INTEGER NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS query_affinities (
+			query TEXT NOT NULL,
+			entry_id TEXT NOT NULL,
+			use_count INTEGER NOT NULL DEFAULT 0,
+			last_used_at TEXT NULL,
+			PRIMARY KEY (query, entry_id)
+		)`,
 		`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`,
 		`DROP TABLE IF EXISTS query_history`,
 	}
@@ -195,8 +202,80 @@ func (d *DB) SaveProfile(ctx context.Context, profile model.Profile) error {
 }
 
 func (d *DB) ResetLearning(ctx context.Context) error {
-	_, err := d.db.Execute(ctx, `UPDATE entry_profiles SET use_count = 0, last_used_at = NULL`)
+	_, err := d.db.Transaction(ctx, []sqlite.Statement{
+		{SQL: `UPDATE entry_profiles SET use_count = 0, last_used_at = NULL`},
+		{SQL: `DELETE FROM query_affinities`},
+	})
 	return err
+}
+
+const maxQueryAffinities = 2000
+
+// LoadQueryAffinities returns all persisted (query -> entry) learning rows.
+func (d *DB) LoadQueryAffinities(ctx context.Context) ([]model.QueryAffinity, error) {
+	rows, err := d.db.Query(ctx, `SELECT query, entry_id, use_count, last_used_at FROM query_affinities`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.QueryAffinity, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 4 {
+			continue
+		}
+		item := model.QueryAffinity{
+			Query:    text(row[0]),
+			EntryID:  text(row[1]),
+			UseCount: int(integer(row[2])),
+		}
+		if value := text(row[3]); value != "" {
+			if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+				item.LastUsedAt = &t
+			}
+		}
+		if item.Query != "" && item.EntryID != "" && item.UseCount > 0 {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+// RecordQueryAffinity increments the (query -> entry) association and bounds
+// total table growth to the most recent maxQueryAffinities pairs.
+func (d *DB) RecordQueryAffinity(ctx context.Context, query, entryID string, now time.Time) (model.QueryAffinity, error) {
+	query = strings.TrimSpace(strings.ToLower(query))
+	entryID = strings.TrimSpace(strings.ToLower(entryID))
+	if query == "" || entryID == "" {
+		return model.QueryAffinity{}, nil
+	}
+	stamp := now.Format(time.RFC3339Nano)
+	_, err := d.db.Execute(ctx, `INSERT INTO query_affinities(query, entry_id, use_count, last_used_at)
+		VALUES(?, ?, 1, ?)
+		ON CONFLICT(query, entry_id) DO UPDATE SET
+			use_count = query_affinities.use_count + 1,
+			last_used_at = excluded.last_used_at`,
+		query, entryID, stamp)
+	if err != nil {
+		return model.QueryAffinity{}, err
+	}
+	// Prune stale low-priority rows beyond cap without blocking the UI thread.
+	_, _ = d.db.Execute(ctx, `DELETE FROM query_affinities WHERE rowid IN (
+		SELECT rowid FROM query_affinities
+		ORDER BY last_used_at DESC, use_count DESC
+		LIMIT -1 OFFSET ?
+	)`, maxQueryAffinities)
+
+	rows, err := d.db.Query(ctx, `SELECT use_count FROM query_affinities WHERE query = ? AND entry_id = ?`, query, entryID)
+	count := 1
+	if err == nil && len(rows.Values) > 0 && len(rows.Values[0]) > 0 {
+		count = max(1, int(integer(rows.Values[0][0])))
+	}
+	ts := now
+	return model.QueryAffinity{
+		Query:      query,
+		EntryID:    entryID,
+		UseCount:   count,
+		LastUsedAt: &ts,
+	}, nil
 }
 
 // ImportProfiles replaces the personal rules in one transaction; learning

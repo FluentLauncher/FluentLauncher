@@ -330,6 +330,7 @@ func (a *App) ready() {
 		search.UtilityProvider{Settings: a.currentSettings},
 		search.SiteSearchProvider{Settings: a.currentSettings},
 		search.LauncherCommands{},
+		search.PowerCommandsProvider{Settings: a.currentSettings},
 		search.SystemProvider{Resolve: apps.ResolveSystemTarget},
 		a.winProvider,
 		a.everything,
@@ -442,6 +443,13 @@ func (a *App) loadDatabase() {
 		return
 	}
 	a.profiles = profiles
+	if affinities, err := db.LoadQueryAffinities(context.Background()); err == nil && len(affinities) > 0 {
+		for _, eng := range []*search.Engine{a.appEngine, a.fileEngine, a.customEngine, a.workspaceEngine} {
+			if eng != nil {
+				eng.ReplaceAffinities(affinities)
+			}
+		}
+	}
 }
 
 func (a *App) currentSettings() settings.LauncherSettings {
@@ -1097,6 +1105,12 @@ func blursBehind(value settings.ThemeSettings) bool {
 
 // recordUse updates the personal profile and the search snapshots.
 func (a *App) recordUse(id string) {
+	a.recordUseForQuery(id, "")
+}
+
+// recordUseForQuery updates both the entry's global usage profile and the
+// (Query -> Entry) learning affinity when the launch originated from a query.
+func (a *App) recordUseForQuery(id, rawQuery string) {
 	a.profilesMu.Lock()
 	profile := a.profiles[id]
 	profile.EntryID = id
@@ -1112,6 +1126,25 @@ func (a *App) recordUse(id string) {
 	a.fileEngine.UpdateProfile(profile)
 	a.customEngine.UpdateProfile(profile)
 	a.workspaceEngine.UpdateProfile(profile)
+
+	if normQ := search.NormalizeAffinityQuery(rawQuery); normQ != "" {
+		affinity := model.QueryAffinity{
+			Query:      normQ,
+			EntryID:    id,
+			LastUsedAt: &now,
+		}
+		for _, eng := range []*search.Engine{a.appEngine, a.fileEngine, a.customEngine, a.workspaceEngine} {
+			if eng != nil {
+				eng.RecordAffinity(affinity)
+			}
+		}
+		if a.db != nil {
+			db := a.db
+			go func() {
+				_, _ = db.RecordQueryAffinity(context.Background(), normQ, id, now)
+			}()
+		}
+	}
 }
 
 func (a *App) changeProfile(id string, update func(model.Profile) model.Profile) {
@@ -1258,6 +1291,7 @@ func (a *App) choose(offset int) {
 func (a *App) selectResult(index int) {
 	a.chosen = index
 	a.preferredResultID = a.results[index].Entry.ID
+	a.clearSystemCommandConfirmIfMoved(a.preferredResultID)
 }
 
 func (a *App) selected() (model.Entry, bool) {
@@ -1283,6 +1317,10 @@ func (a *App) executeSelected(action model.EntryAction) {
 	}
 	if action == model.Open && entry.ID == search.SettingsID {
 		a.openSettings()
+		return
+	}
+	if action == model.Open && search.IsSystemCommand(entry.ID) {
+		a.executeSystemCommand(entry)
 		return
 	}
 	if action == model.Open && entry.Kind == model.Workspace {
@@ -1317,6 +1355,7 @@ func (a *App) executeSelected(action model.EntryAction) {
 	}
 	// The shell call waits for the launch to finish and, for runas, for the
 	// UAC prompt; the UI thread only hears the outcome.
+	originQuery := a.query
 	a.finishPanel()
 	go func() {
 		outcome := apps.Launch(context.Background(), entry, action)
@@ -1326,7 +1365,7 @@ func (a *App) executeSelected(action model.EntryAction) {
 		a.panel.Update(func() {
 			if outcome.Succeeded {
 				if (action == model.Open || action == model.RunAsAdministrator) && learnableKind(entry.Kind) {
-					a.recordUse(entry.ID)
+					a.recordUseForQuery(entry.ID, originQuery)
 				}
 				return
 			}

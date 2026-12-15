@@ -65,13 +65,14 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 			if status.State() == plugin.StateStopped {
 				stateHint = locales.PluginNotRunNote()
 			}
+			busy := a.isPluginBusy(item.ID)
 			settingRow(c, locales.MarketEnable(), stateHint, func(c *ui.Context) {
 				enabled := status.Enabled
-				ui.Switch(c, &enabled).Label(locales.MarketEnable() + ": " + item.Name).Disabled(a.official.installing).OnClick(func() { a.setPluginEnabled(item.ID, enabled) })
+				ui.Switch(c, &enabled).Label(locales.MarketEnable() + ": " + item.Name).Disabled(busy).OnClick(func() { a.setPluginEnabled(item.ID, enabled) })
 			})
 			settingRow(c, locales.MarketGlobal(), locales.MarketGlobalHint(), func(c *ui.Context) {
 				global := status.GlobalQuery
-				ui.Switch(c, &global).Label(locales.MarketGlobal() + ": " + item.Name).Disabled(a.official.installing || !status.Enabled).OnClick(func() { a.setPluginGlobalQuery(item.ID, global) })
+				ui.Switch(c, &global).Label(locales.MarketGlobal() + ": " + item.Name).Disabled(busy || !status.Enabled).OnClick(func() { a.setPluginGlobalQuery(item.ID, global) })
 			})
 		})
 		ui.Row(c).Gap(theme.Space(2)).Children(func() {
@@ -83,7 +84,7 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 			if a.isConfirming(uninstallKey) {
 				uninstallLabel = locales.SettingsConfirmAgain()
 			}
-			compactButton(c, uninstallLabel).Disabled(a.official.installing).OnClick(func() {
+			compactButton(c, uninstallLabel).Disabled(a.isPluginBusy(item.ID)).OnClick(func() {
 				if a.armOrConfirm(uninstallKey) {
 					a.uninstallPlugin(item.ID)
 				}
@@ -110,7 +111,7 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 					ui.Text(c, locales.SettingsPluginsStderr(tailText(stderr, 1600))).TextColor(theme.TextMuted).Wrap()
 				}
 				if status.State() == plugin.StatePaused || status.State() == plugin.StateFailed {
-					compactButton(c, locales.SettingsPluginsRestart()).Disabled(a.official.installing).OnClick(func() {
+					compactButton(c, locales.SettingsPluginsRestart()).Disabled(a.isPluginBusy(item.ID)).OnClick(func() {
 						manager := a.plugins
 						go func() { manager.Restart(item.ID); a.publishUpdate(func() {}) }()
 					})

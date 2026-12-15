@@ -48,6 +48,10 @@ type Engine struct {
 	// miss can skip loading its separate rule altogether. This flag remains
 	// enabled after alias removal, avoiding coordination with active queries.
 	hasAliasRules atomic.Bool
+
+	affinityMu sync.RWMutex
+	// affinities maps normalized query -> lowered entry ID -> learning stats.
+	affinities map[string]map[string]model.QueryAffinity
 }
 
 func NewEngine() *Engine {
@@ -125,6 +129,146 @@ func (e *Engine) UpdateProfiles(profiles map[string]model.Profile) {
 	}
 }
 
+// NormalizeAffinityQuery cleans a raw search query (removing scope prefixes like
+// "app " or "file ") into a canonical key for (Query -> Entry) learning.
+func NormalizeAffinityQuery(raw string) string {
+	parsed := ParseQuery(raw)
+	norm := strings.Join(strings.Fields(Normalize(parsed.Text)), " ")
+	if norm == "" || utf8.RuneCountInString(norm) > 64 {
+		return ""
+	}
+	return norm
+}
+
+// ReplaceAffinities loads a full snapshot of (Query -> Entry) learning records.
+func (e *Engine) ReplaceAffinities(items []model.QueryAffinity) {
+	next := make(map[string]map[string]model.QueryAffinity, len(items))
+	for _, item := range items {
+		q := NormalizeAffinityQuery(item.Query)
+		id := strings.ToLower(strings.TrimSpace(item.EntryID))
+		if q == "" || id == "" || item.UseCount <= 0 {
+			continue
+		}
+		bucket := next[q]
+		if bucket == nil {
+			bucket = make(map[string]model.QueryAffinity, 2)
+			next[q] = bucket
+		}
+		item.Query = q
+		item.EntryID = id
+		bucket[id] = item
+	}
+	e.affinityMu.Lock()
+	e.affinities = next
+	e.affinityMu.Unlock()
+}
+
+// RecordAffinity updates one (Query -> Entry) association in memory.
+func (e *Engine) RecordAffinity(item model.QueryAffinity) {
+	q := NormalizeAffinityQuery(item.Query)
+	id := strings.ToLower(strings.TrimSpace(item.EntryID))
+	if q == "" || id == "" {
+		return
+	}
+	e.affinityMu.Lock()
+	defer e.affinityMu.Unlock()
+	if e.affinities == nil {
+		e.affinities = make(map[string]map[string]model.QueryAffinity)
+	}
+	bucket := e.affinities[q]
+	if bucket == nil {
+		bucket = make(map[string]model.QueryAffinity, 2)
+		e.affinities[q] = bucket
+	}
+	prev := bucket[id]
+	if item.UseCount <= 0 {
+		item.UseCount = prev.UseCount + 1
+	} else if item.UseCount < prev.UseCount {
+		item.UseCount = prev.UseCount
+	}
+	item.Query = q
+	item.EntryID = id
+	bucket[id] = item
+}
+
+// ClearAffinities drops all in-memory (Query -> Entry) associations.
+func (e *Engine) ClearAffinities() {
+	e.affinityMu.Lock()
+	e.affinities = nil
+	e.affinityMu.Unlock()
+}
+
+// queryAffinityScores computes per-entry ranking bonuses for the normalized query.
+// Exact query matches get a strong boost; learned queries sharing this prefix
+// contribute a softer boost so progressive typing surfaces habits early.
+func (e *Engine) queryAffinityScores(normQuery string, now time.Time) map[string]int {
+	if normQuery == "" {
+		return nil
+	}
+	e.affinityMu.RLock()
+	defer e.affinityMu.RUnlock()
+	if len(e.affinities) == 0 {
+		return nil
+	}
+	var scores map[string]int
+	add := func(id string, bonus int) {
+		if bonus <= 0 {
+			return
+		}
+		if scores == nil {
+			scores = make(map[string]int, 4)
+		}
+		if bonus > scores[id] {
+			scores[id] = bonus
+		}
+	}
+	if exact, ok := e.affinities[normQuery]; ok {
+		for id, a := range exact {
+			add(id, AffinityBonus(a, now, true))
+		}
+	}
+	if utf8.RuneCountInString(normQuery) >= 2 {
+		for learnedQ, bucket := range e.affinities {
+			if learnedQ == normQuery || !strings.HasPrefix(learnedQ, normQuery) {
+				continue
+			}
+			for id, a := range bucket {
+				add(id, AffinityBonus(a, now, false))
+			}
+		}
+	}
+	return scores
+}
+
+// AffinityBonus scores a (Query -> Entry) learning record with recency decay.
+// Exact query matches can promote the user's habitual pick above lexicographically
+// closer competitors (up to +3200), while prefix matches give a gentler boost.
+func AffinityBonus(a model.QueryAffinity, now time.Time, exact bool) int {
+	if a.UseCount <= 0 {
+		return 0
+	}
+	base := min(a.UseCount, 10) * 260
+	recency := 0
+	if a.LastUsedAt != nil {
+		hours := now.Sub(*a.LastUsedAt).Hours()
+		switch {
+		case hours < 24:
+			recency = 600
+		case hours < 24*7:
+			recency = 380
+		case hours < 24*30:
+			recency = 180
+		case hours < 24*90:
+			recency = 60
+		}
+	}
+	total := base + recency
+	if !exact {
+		return min(total/2, 1200)
+	}
+	return min(total, 3200)
+}
+
 func normalizeProfiles(profiles map[string]model.Profile) map[string]model.Profile {
 	if len(profiles) == 0 {
 		return nil
@@ -146,6 +290,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 		return nil
 	}
 	tokens := strings.Fields(Normalize(query))
+	normQuery := strings.Join(tokens, " ")
 	// The subsequence fallback only applies to tokens of 3+ runes; decide
 	// once per token, not once per entry.
 	subseqOK := make([]bool, len(tokens))
@@ -153,6 +298,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 		subseqOK[i] = utf8.RuneCountInString(token) >= 3
 	}
 	now := time.Now()
+	affinityScores := e.queryAffinityScores(normQuery, now)
 
 	e.mu.RLock()
 	entries := e.entries
@@ -170,8 +316,14 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 			rule = entry.rule.Load()
 		}
 		score := scoreEntry(entry, rule, tokens, subseqOK)
+		affinity := affinityScores[entry.id]
 		if len(tokens) > 0 && score == 0 {
-			continue
+			// Allow strong exact query affinity (learned >= 2 times) to recall
+			// an entry even if the user used a personal shorthand.
+			if affinity < 1000 {
+				continue
+			}
+			score = 4000
 		}
 		if !hasAliases {
 			rule = entry.rule.Load()
@@ -189,6 +341,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 			}
 			score += PersonalBonus(rule.profile, now)
 		}
+		score += affinity
 		result := candidate{entry: entry, score: score}
 		if len(h) < limit {
 			h.push(result)

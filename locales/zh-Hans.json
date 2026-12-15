@@ -3693,5 +3693,167 @@
   "windowClose": "关闭",
   "@windowClose": {
     "description": "Custom title bar close button accessibility label."
+  },
+  "marketUpdateAll": "全部更新",
+  "@marketUpdateAll": {
+    "description": "Plugin marketplace toolbar button to update all outdated official plugins concurrently."
+  },
+  "marketUninstalling": "正在卸载…",
+  "@marketUninstalling": {
+    "description": "Plugin marketplace phase text while uninstalling a plugin."
+  },
+  "marketAlreadyBusy": "该插件正在安装或更新中。",
+  "@marketAlreadyBusy": {
+    "description": "Plugin marketplace error when trying to install a package that is already in progress."
+  },
+  "powerCategory": "系统电源",
+  "@powerCategory": {
+    "description": "Subtitle category for power commands."
+  },
+  "quickSysCategory": "快捷系统命令",
+  "@quickSysCategory": {
+    "description": "Subtitle category for quick system commands."
+  },
+  "powerLockTitle": "锁屏",
+  "@powerLockTitle": {
+    "description": "System power command: lock workstation."
+  },
+  "powerLockDesc": "立即锁定当前 Windows 会话",
+  "@powerLockDesc": {
+    "description": "Subtitle for lock workstation command."
+  },
+  "powerSleepTitle": "睡眠",
+  "@powerSleepTitle": {
+    "description": "System power command: sleep."
+  },
+  "powerSleepDesc": "使电脑进入低功耗睡眠状态",
+  "@powerSleepDesc": {
+    "description": "Subtitle for sleep command."
+  },
+  "powerHibernateTitle": "休眠",
+  "@powerHibernateTitle": {
+    "description": "System power command: hibernate."
+  },
+  "powerHibernateDesc": "保存当前状态到硬盘并关闭电源",
+  "@powerHibernateDesc": {
+    "description": "Subtitle for hibernate command."
+  },
+  "powerRestartTitle": "重启电脑",
+  "@powerRestartTitle": {
+    "description": "System power command: restart."
+  },
+  "powerRestartDesc": "关闭所有应用并重新启动 Windows",
+  "@powerRestartDesc": {
+    "description": "Subtitle for restart command."
+  },
+  "powerShutdownTitle": "关机",
+  "@powerShutdownTitle": {
+    "description": "System power command: shut down."
+  },
+  "powerShutdownDesc": "关闭所有应用并关闭电脑电源",
+  "@powerShutdownDesc": {
+    "description": "Subtitle for shut down command."
+  },
+  "powerSignOutTitle": "注销当前用户",
+  "@powerSignOutTitle": {
+    "description": "System power command: sign out."
+  },
+  "powerSignOutDesc": "退出当前 Windows 账户会话",
+  "@powerSignOutDesc": {
+    "description": "Subtitle for sign out command."
+  },
+  "powerScreenOffTitle": "关闭显示器",
+  "@powerScreenOffTitle": {
+    "description": "System power command: turn off display."
+  },
+  "powerScreenOffDesc": "立即熄灭屏幕（不锁屏、不中断后台运行）",
+  "@powerScreenOffDesc": {
+    "description": "Subtitle for turn off display command."
+  },
+  "sysEmptyRecycleTitle": "清空回收站",
+  "@sysEmptyRecycleTitle": {
+    "description": "Quick system command: empty recycle bin."
+  },
+  "sysEmptyRecycleDesc": "永久删除回收站中的全部文件",
+  "@sysEmptyRecycleDesc": {
+    "description": "Subtitle for empty recycle bin command."
+  },
+  "sysOpenRecycleTitle": "打开回收站",
+  "@sysOpenRecycleTitle": {
+    "description": "Quick system command: open recycle bin."
+  },
+  "sysOpenRecycleDesc": "在资源管理器中查看回收站",
+  "@sysOpenRecycleDesc": {
+    "description": "Subtitle for open recycle bin command."
+  },
+  "sysToggleMuteTitle": "切换系统静音",
+  "@sysToggleMuteTitle": {
+    "description": "Quick system command: toggle system audio mute."
+  },
+  "sysToggleMuteDesc": "一键静音或恢复默认音频输出",
+  "@sysToggleMuteDesc": {
+    "description": "Subtitle for toggle system mute command."
+  },
+  "sysToggleThemeTitle": "切换 Windows 深色/浅色模式",
+  "@sysToggleThemeTitle": {
+    "description": "Quick system command: toggle Windows light/dark theme."
+  },
+  "sysToggleThemeDesc": "立即在系统深色与浅色外观间切换",
+  "@sysToggleThemeDesc": {
+    "description": "Subtitle for toggle Windows theme command."
+  },
+  "sysFlushDnsTitle": "刷新 DNS 缓存",
+  "@sysFlushDnsTitle": {
+    "description": "Quick system command: flush DNS resolver cache."
+  },
+  "sysFlushDnsDesc": "执行 ipconfig /flushdns 清理本机 DNS 解析缓存",
+  "@sysFlushDnsDesc": {
+    "description": "Subtitle for flush DNS cache command."
+  },
+  "sysCmdConfirmPrompt": "高危操作：请再次按 Enter 或点击确认执行「{name}」",
+  "@sysCmdConfirmPrompt": {
+    "description": "Confirmation notice before executing a dangerous system command.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sysCmdDone": "已执行：{name}",
+  "@sysCmdDone": {
+    "description": "Success notice after running a quick system command.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sysCmdFailed": "执行「{name}」失败：{err}",
+  "@sysCmdFailed": {
+    "description": "Error notice when a system command fails.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "toolsSystemCommandsTitle": "系统电源与快捷系统命令",
+  "@toolsSystemCommandsTitle": {
+    "description": "Settings tools page: section heading for power and quick system commands."
+  },
+  "toolsSystemCommandsDesc": "在搜索框中直接执行锁屏、睡眠、重启、关机、清空回收站、切换静音与深浅色模式等系统命令",
+  "@toolsSystemCommandsDesc": {
+    "description": "Settings tools page: description for enabling power and quick system commands."
+  },
+  "toolsConfirmDangerousTitle": "高危系统命令二次确认",
+  "@toolsConfirmDangerousTitle": {
+    "description": "Settings tools page: toggle title for confirming dangerous commands."
+  },
+  "toolsConfirmDangerousDesc": "执行关机、重启、注销或清空回收站前需再次按 Enter 确认，防止误触",
+  "@toolsConfirmDangerousDesc": {
+    "description": "Settings tools page: description for confirming dangerous commands."
   }
 }

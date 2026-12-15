@@ -125,3 +125,34 @@ func TestScanSkipsExcluded(t *testing.T) {
 func modelProfile(id, alias string, pinned, hidden bool, count int, used *time.Time) model.Profile {
 	return model.Profile{EntryID: id, Alias: alias, Pinned: pinned, Hidden: hidden, UseCount: count, LastUsedAt: used}
 }
+
+func TestQueryAffinitiesPersistenceAndResetLearning(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenDB(ctx, filepath.Join(t.TempDir(), "launcher.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	first, err := db.RecordQueryAffinity(ctx, "vs", "app:vscode", now)
+	if err != nil || first.UseCount != 1 {
+		t.Fatalf("first RecordQueryAffinity: %+v err=%v", first, err)
+	}
+	second, err := db.RecordQueryAffinity(ctx, "VS", "app:vscode", now.Add(time.Minute))
+	if err != nil || second.UseCount != 2 {
+		t.Fatalf("second RecordQueryAffinity: %+v err=%v", second, err)
+	}
+	loaded, err := db.LoadQueryAffinities(ctx)
+	if err != nil || len(loaded) != 1 || loaded[0].Query != "vs" || loaded[0].EntryID != "app:vscode" || loaded[0].UseCount != 2 {
+		t.Fatalf("unexpected loaded affinities: %+v err=%v", loaded, err)
+	}
+
+	if err := db.ResetLearning(ctx); err != nil {
+		t.Fatalf("ResetLearning: %v", err)
+	}
+	afterReset, err := db.LoadQueryAffinities(ctx)
+	if err != nil || len(afterReset) != 0 {
+		t.Fatalf("expected empty affinities after ResetLearning, got %+v err=%v", afterReset, err)
+	}
+}

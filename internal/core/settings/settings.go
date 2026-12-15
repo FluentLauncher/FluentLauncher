@@ -370,33 +370,37 @@ type LauncherSettings struct {
 	CustomItems       []CustomLaunchItem `json:"CustomItems"`
 	WebSites          []WebSearchSite    `json:"WebSites"`
 	Workspaces        []Workspace        `json:"Workspaces"`
-	WebSearchTemplate string             `json:"WebSearchTemplate"`
-	EnableCalculator  bool               `json:"EnableCalculator"`
-	Tools             []ToolOptions      `json:"Tools"`
+	WebSearchTemplate        string        `json:"WebSearchTemplate"`
+	EnableCalculator         bool          `json:"EnableCalculator"`
+	EnableSystemCommands     bool          `json:"EnableSystemCommands"`
+	ConfirmDangerousCommands bool          `json:"ConfirmDangerousCommands"`
+	Tools                    []ToolOptions `json:"Tools"`
 }
 
 func Default() LauncherSettings {
 	return LauncherSettings{
-		Version:           1,
-		Hotkey:            "Alt+Space",
-		Shortcuts:         map[string]shortcuts.Binding{},
-		Placement:         PlacementActiveScreen,
-		AnchorX:           0.5,
-		AnchorY:           0.45,
-		Width:             760,
-		Height:            560,
-		MaxResults:        50,
-		Applications:      DefaultCatalogOptions(),
-		Theme:             DefaultTheme(),
-		Files:             DefaultFileIndexOptions(),
-		Plugins:           DefaultPluginOptions(),
-		VolumeWheel:       DefaultVolumeWheelOptions(),
-		CustomItems:       []CustomLaunchItem{},
-		WebSites:          []WebSearchSite{},
-		Workspaces:        []Workspace{},
-		WebSearchTemplate: "https://www.bing.com/search?q={query}",
-		EnableCalculator:  true,
-		Tools:             DefaultTools(),
+		Version:                  1,
+		Hotkey:                   "Alt+Space",
+		Shortcuts:                map[string]shortcuts.Binding{},
+		Placement:                PlacementActiveScreen,
+		AnchorX:                  0.5,
+		AnchorY:                  0.45,
+		Width:                    760,
+		Height:                   560,
+		MaxResults:               50,
+		Applications:             DefaultCatalogOptions(),
+		Theme:                    DefaultTheme(),
+		Files:                    DefaultFileIndexOptions(),
+		Plugins:                  DefaultPluginOptions(),
+		VolumeWheel:              DefaultVolumeWheelOptions(),
+		CustomItems:              []CustomLaunchItem{},
+		WebSites:                 []WebSearchSite{},
+		Workspaces:               []Workspace{},
+		WebSearchTemplate:        "https://www.bing.com/search?q={query}",
+		EnableCalculator:         true,
+		EnableSystemCommands:     true,
+		ConfirmDangerousCommands: true,
+		Tools:                    DefaultTools(),
 	}
 }
 

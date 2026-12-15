@@ -154,6 +154,7 @@ func (a *App) runWorkspace(workspaceID string) {
 		return
 	}
 	workspaceCopy := *workspace
+	originQuery := a.query
 	a.finishPanel()
 	// The steps launch programs one after another and each can wait on a
 	// UAC prompt; the UI thread only hears the outcome.
@@ -172,7 +173,7 @@ func (a *App) runWorkspace(workspaceID string) {
 		}
 		a.panel.Update(func() {
 			if failed == 0 {
-				a.recordUse("workspaces:" + workspaceCopy.ID)
+				a.recordUseForQuery("workspaces:"+workspaceCopy.ID, originQuery)
 				return
 			}
 			var details strings.Builder

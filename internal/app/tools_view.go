@@ -98,6 +98,17 @@ func (a *App) toolsPage(c *ui.Context) {
 				ui.Text(c, locales.ToolsFilterEmpty()).Padding(theme.Space(4), theme.Space(3)).TextColor(theme.TextMuted).Wrap()
 			}
 		})
+		c.Key("system-commands-card")
+		settingCard(c, locales.ToolsSystemCommandsTitle(), func(c *ui.Context) {
+			settingRow(c, locales.ToolsSystemCommandsTitle(), locales.ToolsSystemCommandsDesc(), func(c *ui.Context) {
+				ui.Switch(c, &a.settingsDraft.EnableSystemCommands).Label(locales.ToolsSystemCommandsTitle())
+			})
+			if a.settingsDraft.EnableSystemCommands {
+				settingRow(c, locales.ToolsConfirmDangerousTitle(), locales.ToolsConfirmDangerousDesc(), func(c *ui.Context) {
+					ui.Switch(c, &a.settingsDraft.ConfirmDangerousCommands).Label(locales.ToolsConfirmDangerousTitle())
+				})
+			}
+		})
 	})
 }
 

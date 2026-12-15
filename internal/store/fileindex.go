@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -280,10 +281,13 @@ func (f *FileIndex) refresh(ctx context.Context, options settings.FileIndexOptio
 	}
 	added, removed := indexChanges(previous, current, scopes)
 	if !full && len(previous)-len(removed)+len(added) > options.MaxEntries {
-		// Trim incremental additions to respect MaxEntries instead of forcing
-		// a full-disk rescan on every edit when the index is already at capacity.
+		// Trim incremental additions deterministically to respect MaxEntries instead
+		// of forcing a full-disk rescan on every edit when the index is already at capacity.
 		allowed := max(options.MaxEntries-(len(previous)-len(removed)), 0)
 		if allowed < len(added) {
+			slices.SortFunc(added, func(a, b model.Entry) int {
+				return strings.Compare(strings.ToLower(a.LaunchTarget), strings.ToLower(b.LaunchTarget))
+			})
 			added = added[:allowed]
 		}
 	}

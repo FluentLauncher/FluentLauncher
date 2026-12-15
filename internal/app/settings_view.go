@@ -1220,6 +1220,10 @@ func (a *App) finishResetLearning() {
 	a.fileEngine.UpdateProfiles(m)
 	a.customEngine.UpdateProfiles(m)
 	a.workspaceEngine.UpdateProfiles(m)
+	a.appEngine.ClearAffinities()
+	a.fileEngine.ClearAffinities()
+	a.customEngine.ClearAffinities()
+	a.workspaceEngine.ClearAffinities()
 	a.settingsError = ""
 	a.settingsNotice = locales.SettingsLearningResetDone()
 	a.updateResults()

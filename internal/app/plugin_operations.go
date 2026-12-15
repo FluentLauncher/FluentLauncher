@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	"github.com/egoist/mygo"
 
@@ -28,10 +29,15 @@ func (a *App) setPluginGlobalQuery(id string, global bool) {
 // the settings, so a later reinstall starts from a clean state instead of an
 // "enabled" entry that points at nothing.
 func (a *App) uninstallPlugin(id string) {
-	if a.official.installing {
+	if a.isPluginBusy(id) {
 		return
 	}
-	a.official.installing = true
+	op, _ := a.beginPluginOperation(id, id, "")
+	if op == nil {
+		return
+	}
+	op.phase = packageUninstalling
+	op.committing.Store(true)
 	go func() {
 		err := a.removePluginPackage(id)
 		a.publishUpdate(func() { a.finishPluginUninstall(id, err) })
@@ -48,25 +54,48 @@ func (a *App) removePluginPackage(id string) error {
 }
 
 func (a *App) finishPluginUninstall(id string, err error) {
-	a.official.installing = false
+	if op := a.pluginOperation(id); op != nil {
+		op.cancel()
+		delete(a.market.operations, op.key)
+		nextOrder := a.market.operationOrder[:0]
+		for _, k := range a.market.operationOrder {
+			if k != op.key {
+				nextOrder = append(nextOrder, k)
+			}
+		}
+		a.market.operationOrder = nextOrder
+		a.syncActiveOperationFields()
+	}
 	a.market.feedbackID, a.market.failed = id, err != nil
 	if err != nil {
 		a.market.feedback = err.Error()
+		if a.market.opErrors == nil {
+			a.market.opErrors = map[string]string{}
+		}
+		a.market.opErrors[id] = err.Error()
 		return
+	}
+	if a.market.opErrors != nil {
+		delete(a.market.opErrors, id)
 	}
 	a.settingsDraft.Plugins.EnabledIDs = toggleID(a.settingsDraft.Plugins.EnabledIDs, id, false)
 	a.settingsDraft.Plugins.GlobalQueryIDs = toggleID(a.settingsDraft.Plugins.GlobalQueryIDs, id, false)
 	a.plugins.Configure(a.pluginRepo.Installed(), a.settingsDraft.Plugins)
 	a.market.feedback = locales.MarketUninstallDone()
-	a.market.detail = ""
+	if a.market.detail == id {
+		a.market.detail = ""
+	}
 }
 
 // Begin on the UI thread; dialog and package I/O stay on the worker.
 func (a *App) installPlugin(directory bool) {
-	if a.official.installing {
+	if a.hasLocalInstallOp() {
 		return
 	}
 	op, ctx := a.beginPluginOperation("", "", "")
+	if op == nil {
+		return
+	}
 	op.phase = packageSelecting
 	go func() {
 		defer op.cancel()
@@ -90,11 +119,21 @@ func (a *App) installPlugin(directory bool) {
 			a.publishUpdate(func() { a.finishPluginOperation(op, err) })
 			return
 		}
+		bound := make(chan bool, 1)
 		a.publishUpdate(func() {
-			op.id, op.name, op.version = check.Package.ID, check.Package.Name, check.Package.Version
+			if !a.rebindOperationKey(op, check.Package.ID) {
+				bound <- false
+				return
+			}
+			op.name, op.version = check.Package.Name, check.Package.Version
 			op.previouslyInstalled = check.IsUpgrade()
 			op.phase = packageInstalling
+			bound <- true
 		})
+		if !<-bound {
+			a.publishUpdate(func() { a.finishPluginOperation(op, errors.New(locales.MarketAlreadyBusy())) })
+			return
+		}
 		op.committing.Store(true)
 		err = a.plugins.ReplacePackage(check.Package.ID, func() ([]protocol.Registration, error) {
 			if _, err := a.pluginRepo.Install(paths[0], check.IsUpgrade()); err != nil {

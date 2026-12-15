@@ -82,6 +82,15 @@ type Profile struct {
 	LastUsedAt *time.Time `json:"LastUsedAt"`
 }
 
+// QueryAffinity records how often a normalized search query led the user to open
+// a specific entry, powering query-aware ranking boosts.
+type QueryAffinity struct {
+	Query      string     `json:"Query"`
+	EntryID    string     `json:"EntryId"`
+	UseCount   int        `json:"UseCount"`
+	LastUsedAt *time.Time `json:"LastUsedAt"`
+}
+
 // Result is an entry with its match score.
 type Result struct {
 	Entry Entry

@@ -11509,3 +11509,513 @@ func WindowClose() string { return In(i18n.Locale()).WindowClose() }
 func (msgs Messages) WindowClose() string {
 	return Catalog.Format(msgs.locale, "windowClose", nil)
 }
+
+// MarketUpdateAll says "全部更新"
+// in the language the app shows.
+//
+// Plugin marketplace toolbar button to update all outdated official plugins
+// concurrently.
+func MarketUpdateAll() string { return In(i18n.Locale()).MarketUpdateAll() }
+
+// MarketUpdateAll says "全部更新"
+// in the language of msgs.
+//
+// Plugin marketplace toolbar button to update all outdated official plugins
+// concurrently.
+func (msgs Messages) MarketUpdateAll() string {
+	return Catalog.Format(msgs.locale, "marketUpdateAll", nil)
+}
+
+// MarketUninstalling says "正在卸载…"
+// in the language the app shows.
+//
+// Plugin marketplace phase text while uninstalling a plugin.
+func MarketUninstalling() string { return In(i18n.Locale()).MarketUninstalling() }
+
+// MarketUninstalling says "正在卸载…"
+// in the language of msgs.
+//
+// Plugin marketplace phase text while uninstalling a plugin.
+func (msgs Messages) MarketUninstalling() string {
+	return Catalog.Format(msgs.locale, "marketUninstalling", nil)
+}
+
+// MarketAlreadyBusy says "该插件正在安装或更新中。"
+// in the language the app shows.
+//
+// Plugin marketplace error when trying to install a package that is already
+// in progress.
+func MarketAlreadyBusy() string { return In(i18n.Locale()).MarketAlreadyBusy() }
+
+// MarketAlreadyBusy says "该插件正在安装或更新中。"
+// in the language of msgs.
+//
+// Plugin marketplace error when trying to install a package that is already
+// in progress.
+func (msgs Messages) MarketAlreadyBusy() string {
+	return Catalog.Format(msgs.locale, "marketAlreadyBusy", nil)
+}
+
+// PowerCategory says "系统电源"
+// in the language the app shows.
+//
+// Subtitle category for power commands.
+func PowerCategory() string { return In(i18n.Locale()).PowerCategory() }
+
+// PowerCategory says "系统电源"
+// in the language of msgs.
+//
+// Subtitle category for power commands.
+func (msgs Messages) PowerCategory() string {
+	return Catalog.Format(msgs.locale, "powerCategory", nil)
+}
+
+// QuickSysCategory says "快捷系统命令"
+// in the language the app shows.
+//
+// Subtitle category for quick system commands.
+func QuickSysCategory() string { return In(i18n.Locale()).QuickSysCategory() }
+
+// QuickSysCategory says "快捷系统命令"
+// in the language of msgs.
+//
+// Subtitle category for quick system commands.
+func (msgs Messages) QuickSysCategory() string {
+	return Catalog.Format(msgs.locale, "quickSysCategory", nil)
+}
+
+// PowerLockTitle says "锁屏"
+// in the language the app shows.
+//
+// System power command: lock workstation.
+func PowerLockTitle() string { return In(i18n.Locale()).PowerLockTitle() }
+
+// PowerLockTitle says "锁屏"
+// in the language of msgs.
+//
+// System power command: lock workstation.
+func (msgs Messages) PowerLockTitle() string {
+	return Catalog.Format(msgs.locale, "powerLockTitle", nil)
+}
+
+// PowerLockDesc says "立即锁定当前 Windows 会话"
+// in the language the app shows.
+//
+// Subtitle for lock workstation command.
+func PowerLockDesc() string { return In(i18n.Locale()).PowerLockDesc() }
+
+// PowerLockDesc says "立即锁定当前 Windows 会话"
+// in the language of msgs.
+//
+// Subtitle for lock workstation command.
+func (msgs Messages) PowerLockDesc() string {
+	return Catalog.Format(msgs.locale, "powerLockDesc", nil)
+}
+
+// PowerSleepTitle says "睡眠"
+// in the language the app shows.
+//
+// System power command: sleep.
+func PowerSleepTitle() string { return In(i18n.Locale()).PowerSleepTitle() }
+
+// PowerSleepTitle says "睡眠"
+// in the language of msgs.
+//
+// System power command: sleep.
+func (msgs Messages) PowerSleepTitle() string {
+	return Catalog.Format(msgs.locale, "powerSleepTitle", nil)
+}
+
+// PowerSleepDesc says "使电脑进入低功耗睡眠状态"
+// in the language the app shows.
+//
+// Subtitle for sleep command.
+func PowerSleepDesc() string { return In(i18n.Locale()).PowerSleepDesc() }
+
+// PowerSleepDesc says "使电脑进入低功耗睡眠状态"
+// in the language of msgs.
+//
+// Subtitle for sleep command.
+func (msgs Messages) PowerSleepDesc() string {
+	return Catalog.Format(msgs.locale, "powerSleepDesc", nil)
+}
+
+// PowerHibernateTitle says "休眠"
+// in the language the app shows.
+//
+// System power command: hibernate.
+func PowerHibernateTitle() string { return In(i18n.Locale()).PowerHibernateTitle() }
+
+// PowerHibernateTitle says "休眠"
+// in the language of msgs.
+//
+// System power command: hibernate.
+func (msgs Messages) PowerHibernateTitle() string {
+	return Catalog.Format(msgs.locale, "powerHibernateTitle", nil)
+}
+
+// PowerHibernateDesc says "保存当前状态到硬盘并关闭电源"
+// in the language the app shows.
+//
+// Subtitle for hibernate command.
+func PowerHibernateDesc() string { return In(i18n.Locale()).PowerHibernateDesc() }
+
+// PowerHibernateDesc says "保存当前状态到硬盘并关闭电源"
+// in the language of msgs.
+//
+// Subtitle for hibernate command.
+func (msgs Messages) PowerHibernateDesc() string {
+	return Catalog.Format(msgs.locale, "powerHibernateDesc", nil)
+}
+
+// PowerRestartTitle says "重启电脑"
+// in the language the app shows.
+//
+// System power command: restart.
+func PowerRestartTitle() string { return In(i18n.Locale()).PowerRestartTitle() }
+
+// PowerRestartTitle says "重启电脑"
+// in the language of msgs.
+//
+// System power command: restart.
+func (msgs Messages) PowerRestartTitle() string {
+	return Catalog.Format(msgs.locale, "powerRestartTitle", nil)
+}
+
+// PowerRestartDesc says "关闭所有应用并重新启动 Windows"
+// in the language the app shows.
+//
+// Subtitle for restart command.
+func PowerRestartDesc() string { return In(i18n.Locale()).PowerRestartDesc() }
+
+// PowerRestartDesc says "关闭所有应用并重新启动 Windows"
+// in the language of msgs.
+//
+// Subtitle for restart command.
+func (msgs Messages) PowerRestartDesc() string {
+	return Catalog.Format(msgs.locale, "powerRestartDesc", nil)
+}
+
+// PowerShutdownTitle says "关机"
+// in the language the app shows.
+//
+// System power command: shut down.
+func PowerShutdownTitle() string { return In(i18n.Locale()).PowerShutdownTitle() }
+
+// PowerShutdownTitle says "关机"
+// in the language of msgs.
+//
+// System power command: shut down.
+func (msgs Messages) PowerShutdownTitle() string {
+	return Catalog.Format(msgs.locale, "powerShutdownTitle", nil)
+}
+
+// PowerShutdownDesc says "关闭所有应用并关闭电脑电源"
+// in the language the app shows.
+//
+// Subtitle for shut down command.
+func PowerShutdownDesc() string { return In(i18n.Locale()).PowerShutdownDesc() }
+
+// PowerShutdownDesc says "关闭所有应用并关闭电脑电源"
+// in the language of msgs.
+//
+// Subtitle for shut down command.
+func (msgs Messages) PowerShutdownDesc() string {
+	return Catalog.Format(msgs.locale, "powerShutdownDesc", nil)
+}
+
+// PowerSignOutTitle says "注销当前用户"
+// in the language the app shows.
+//
+// System power command: sign out.
+func PowerSignOutTitle() string { return In(i18n.Locale()).PowerSignOutTitle() }
+
+// PowerSignOutTitle says "注销当前用户"
+// in the language of msgs.
+//
+// System power command: sign out.
+func (msgs Messages) PowerSignOutTitle() string {
+	return Catalog.Format(msgs.locale, "powerSignOutTitle", nil)
+}
+
+// PowerSignOutDesc says "退出当前 Windows 账户会话"
+// in the language the app shows.
+//
+// Subtitle for sign out command.
+func PowerSignOutDesc() string { return In(i18n.Locale()).PowerSignOutDesc() }
+
+// PowerSignOutDesc says "退出当前 Windows 账户会话"
+// in the language of msgs.
+//
+// Subtitle for sign out command.
+func (msgs Messages) PowerSignOutDesc() string {
+	return Catalog.Format(msgs.locale, "powerSignOutDesc", nil)
+}
+
+// PowerScreenOffTitle says "关闭显示器"
+// in the language the app shows.
+//
+// System power command: turn off display.
+func PowerScreenOffTitle() string { return In(i18n.Locale()).PowerScreenOffTitle() }
+
+// PowerScreenOffTitle says "关闭显示器"
+// in the language of msgs.
+//
+// System power command: turn off display.
+func (msgs Messages) PowerScreenOffTitle() string {
+	return Catalog.Format(msgs.locale, "powerScreenOffTitle", nil)
+}
+
+// PowerScreenOffDesc says "立即熄灭屏幕（不锁屏、不中断后台运行）"
+// in the language the app shows.
+//
+// Subtitle for turn off display command.
+func PowerScreenOffDesc() string { return In(i18n.Locale()).PowerScreenOffDesc() }
+
+// PowerScreenOffDesc says "立即熄灭屏幕（不锁屏、不中断后台运行）"
+// in the language of msgs.
+//
+// Subtitle for turn off display command.
+func (msgs Messages) PowerScreenOffDesc() string {
+	return Catalog.Format(msgs.locale, "powerScreenOffDesc", nil)
+}
+
+// SysEmptyRecycleTitle says "清空回收站"
+// in the language the app shows.
+//
+// Quick system command: empty recycle bin.
+func SysEmptyRecycleTitle() string { return In(i18n.Locale()).SysEmptyRecycleTitle() }
+
+// SysEmptyRecycleTitle says "清空回收站"
+// in the language of msgs.
+//
+// Quick system command: empty recycle bin.
+func (msgs Messages) SysEmptyRecycleTitle() string {
+	return Catalog.Format(msgs.locale, "sysEmptyRecycleTitle", nil)
+}
+
+// SysEmptyRecycleDesc says "永久删除回收站中的全部文件"
+// in the language the app shows.
+//
+// Subtitle for empty recycle bin command.
+func SysEmptyRecycleDesc() string { return In(i18n.Locale()).SysEmptyRecycleDesc() }
+
+// SysEmptyRecycleDesc says "永久删除回收站中的全部文件"
+// in the language of msgs.
+//
+// Subtitle for empty recycle bin command.
+func (msgs Messages) SysEmptyRecycleDesc() string {
+	return Catalog.Format(msgs.locale, "sysEmptyRecycleDesc", nil)
+}
+
+// SysOpenRecycleTitle says "打开回收站"
+// in the language the app shows.
+//
+// Quick system command: open recycle bin.
+func SysOpenRecycleTitle() string { return In(i18n.Locale()).SysOpenRecycleTitle() }
+
+// SysOpenRecycleTitle says "打开回收站"
+// in the language of msgs.
+//
+// Quick system command: open recycle bin.
+func (msgs Messages) SysOpenRecycleTitle() string {
+	return Catalog.Format(msgs.locale, "sysOpenRecycleTitle", nil)
+}
+
+// SysOpenRecycleDesc says "在资源管理器中查看回收站"
+// in the language the app shows.
+//
+// Subtitle for open recycle bin command.
+func SysOpenRecycleDesc() string { return In(i18n.Locale()).SysOpenRecycleDesc() }
+
+// SysOpenRecycleDesc says "在资源管理器中查看回收站"
+// in the language of msgs.
+//
+// Subtitle for open recycle bin command.
+func (msgs Messages) SysOpenRecycleDesc() string {
+	return Catalog.Format(msgs.locale, "sysOpenRecycleDesc", nil)
+}
+
+// SysToggleMuteTitle says "切换系统静音"
+// in the language the app shows.
+//
+// Quick system command: toggle system audio mute.
+func SysToggleMuteTitle() string { return In(i18n.Locale()).SysToggleMuteTitle() }
+
+// SysToggleMuteTitle says "切换系统静音"
+// in the language of msgs.
+//
+// Quick system command: toggle system audio mute.
+func (msgs Messages) SysToggleMuteTitle() string {
+	return Catalog.Format(msgs.locale, "sysToggleMuteTitle", nil)
+}
+
+// SysToggleMuteDesc says "一键静音或恢复默认音频输出"
+// in the language the app shows.
+//
+// Subtitle for toggle system mute command.
+func SysToggleMuteDesc() string { return In(i18n.Locale()).SysToggleMuteDesc() }
+
+// SysToggleMuteDesc says "一键静音或恢复默认音频输出"
+// in the language of msgs.
+//
+// Subtitle for toggle system mute command.
+func (msgs Messages) SysToggleMuteDesc() string {
+	return Catalog.Format(msgs.locale, "sysToggleMuteDesc", nil)
+}
+
+// SysToggleThemeTitle says "切换 Windows 深色/浅色模式"
+// in the language the app shows.
+//
+// Quick system command: toggle Windows light/dark theme.
+func SysToggleThemeTitle() string { return In(i18n.Locale()).SysToggleThemeTitle() }
+
+// SysToggleThemeTitle says "切换 Windows 深色/浅色模式"
+// in the language of msgs.
+//
+// Quick system command: toggle Windows light/dark theme.
+func (msgs Messages) SysToggleThemeTitle() string {
+	return Catalog.Format(msgs.locale, "sysToggleThemeTitle", nil)
+}
+
+// SysToggleThemeDesc says "立即在系统深色与浅色外观间切换"
+// in the language the app shows.
+//
+// Subtitle for toggle Windows theme command.
+func SysToggleThemeDesc() string { return In(i18n.Locale()).SysToggleThemeDesc() }
+
+// SysToggleThemeDesc says "立即在系统深色与浅色外观间切换"
+// in the language of msgs.
+//
+// Subtitle for toggle Windows theme command.
+func (msgs Messages) SysToggleThemeDesc() string {
+	return Catalog.Format(msgs.locale, "sysToggleThemeDesc", nil)
+}
+
+// SysFlushDnsTitle says "刷新 DNS 缓存"
+// in the language the app shows.
+//
+// Quick system command: flush DNS resolver cache.
+func SysFlushDnsTitle() string { return In(i18n.Locale()).SysFlushDnsTitle() }
+
+// SysFlushDnsTitle says "刷新 DNS 缓存"
+// in the language of msgs.
+//
+// Quick system command: flush DNS resolver cache.
+func (msgs Messages) SysFlushDnsTitle() string {
+	return Catalog.Format(msgs.locale, "sysFlushDnsTitle", nil)
+}
+
+// SysFlushDnsDesc says "执行 ipconfig /flushdns 清理本机 DNS 解析缓存"
+// in the language the app shows.
+//
+// Subtitle for flush DNS cache command.
+func SysFlushDnsDesc() string { return In(i18n.Locale()).SysFlushDnsDesc() }
+
+// SysFlushDnsDesc says "执行 ipconfig /flushdns 清理本机 DNS 解析缓存"
+// in the language of msgs.
+//
+// Subtitle for flush DNS cache command.
+func (msgs Messages) SysFlushDnsDesc() string {
+	return Catalog.Format(msgs.locale, "sysFlushDnsDesc", nil)
+}
+
+// SysCmdConfirmPrompt says "高危操作：请再次按 Enter 或点击确认执行「{name}」"
+// in the language the app shows.
+//
+// Confirmation notice before executing a dangerous system command.
+func SysCmdConfirmPrompt(name string) string { return In(i18n.Locale()).SysCmdConfirmPrompt(name) }
+
+// SysCmdConfirmPrompt says "高危操作：请再次按 Enter 或点击确认执行「{name}」"
+// in the language of msgs.
+//
+// Confirmation notice before executing a dangerous system command.
+func (msgs Messages) SysCmdConfirmPrompt(name string) string {
+	return Catalog.Format(msgs.locale, "sysCmdConfirmPrompt", map[string]any{"name": name})
+}
+
+// SysCmdDone says "已执行：{name}"
+// in the language the app shows.
+//
+// Success notice after running a quick system command.
+func SysCmdDone(name string) string { return In(i18n.Locale()).SysCmdDone(name) }
+
+// SysCmdDone says "已执行：{name}"
+// in the language of msgs.
+//
+// Success notice after running a quick system command.
+func (msgs Messages) SysCmdDone(name string) string {
+	return Catalog.Format(msgs.locale, "sysCmdDone", map[string]any{"name": name})
+}
+
+// SysCmdFailed says "执行「{name}」失败：{err}"
+// in the language the app shows.
+//
+// Error notice when a system command fails.
+func SysCmdFailed(name string, err string) string { return In(i18n.Locale()).SysCmdFailed(name, err) }
+
+// SysCmdFailed says "执行「{name}」失败：{err}"
+// in the language of msgs.
+//
+// Error notice when a system command fails.
+func (msgs Messages) SysCmdFailed(name string, err string) string {
+	return Catalog.Format(msgs.locale, "sysCmdFailed", map[string]any{"name": name, "err": err})
+}
+
+// ToolsSystemCommandsTitle says "系统电源与快捷系统命令"
+// in the language the app shows.
+//
+// Settings tools page: section heading for power and quick system commands.
+func ToolsSystemCommandsTitle() string { return In(i18n.Locale()).ToolsSystemCommandsTitle() }
+
+// ToolsSystemCommandsTitle says "系统电源与快捷系统命令"
+// in the language of msgs.
+//
+// Settings tools page: section heading for power and quick system commands.
+func (msgs Messages) ToolsSystemCommandsTitle() string {
+	return Catalog.Format(msgs.locale, "toolsSystemCommandsTitle", nil)
+}
+
+// ToolsSystemCommandsDesc says "…"
+// in the language the app shows.
+//
+// Settings tools page: description for enabling power and quick system
+// commands.
+func ToolsSystemCommandsDesc() string { return In(i18n.Locale()).ToolsSystemCommandsDesc() }
+
+// ToolsSystemCommandsDesc says "…"
+// in the language of msgs.
+//
+// Settings tools page: description for enabling power and quick system
+// commands.
+func (msgs Messages) ToolsSystemCommandsDesc() string {
+	return Catalog.Format(msgs.locale, "toolsSystemCommandsDesc", nil)
+}
+
+// ToolsConfirmDangerousTitle says "高危系统命令二次确认"
+// in the language the app shows.
+//
+// Settings tools page: toggle title for confirming dangerous commands.
+func ToolsConfirmDangerousTitle() string { return In(i18n.Locale()).ToolsConfirmDangerousTitle() }
+
+// ToolsConfirmDangerousTitle says "高危系统命令二次确认"
+// in the language of msgs.
+//
+// Settings tools page: toggle title for confirming dangerous commands.
+func (msgs Messages) ToolsConfirmDangerousTitle() string {
+	return Catalog.Format(msgs.locale, "toolsConfirmDangerousTitle", nil)
+}
+
+// ToolsConfirmDangerousDesc says "执行关机、重启、注销或清空回收站前需再次按 Enter 确认，防止误触"
+// in the language the app shows.
+//
+// Settings tools page: description for confirming dangerous commands.
+func ToolsConfirmDangerousDesc() string { return In(i18n.Locale()).ToolsConfirmDangerousDesc() }
+
+// ToolsConfirmDangerousDesc says "执行关机、重启、注销或清空回收站前需再次按 Enter 确认，防止误触"
+// in the language of msgs.
+//
+// Settings tools page: description for confirming dangerous commands.
+func (msgs Messages) ToolsConfirmDangerousDesc() string {
+	return Catalog.Format(msgs.locale, "toolsConfirmDangerousDesc", nil)
+}

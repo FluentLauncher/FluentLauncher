@@ -23,6 +23,7 @@ type officialState struct {
 }
 
 type packageOperation struct {
+	key                 string
 	id, name, version   string
 	phase               packagePhase
 	downloaded, total   int64
@@ -38,6 +39,7 @@ const (
 	packageVerifying
 	packageInstalling
 	packageSelecting
+	packageUninstalling
 )
 
 func (phase packagePhase) String() string {
@@ -48,6 +50,8 @@ func (phase packagePhase) String() string {
 		return locales.MarketInstalling()
 	case packageSelecting:
 		return locales.SettingsDialogPluginPackage()
+	case packageUninstalling:
+		return locales.MarketUninstalling()
 	default:
 		return locales.MarketDownloading()
 	}
@@ -62,8 +66,85 @@ func pluginInstalled(installed []protocol.Registration, id string) bool {
 	return false
 }
 
+const localInstallOpKey = "__local__"
+
+func (a *App) pluginOperation(id string) *packageOperation {
+	if id == "" || a.market.operations == nil {
+		return nil
+	}
+	return a.market.operations[id]
+}
+
+func (a *App) isPluginBusy(id string) bool {
+	return a.pluginOperation(id) != nil
+}
+
+func (a *App) hasLocalInstallOp() bool {
+	return a.market.operations != nil && a.market.operations[localInstallOpKey] != nil
+}
+
+func (a *App) activePluginOperations() []*packageOperation {
+	if len(a.market.operationOrder) == 0 {
+		return nil
+	}
+	out := make([]*packageOperation, 0, len(a.market.operationOrder))
+	for _, key := range a.market.operationOrder {
+		if op := a.market.operations[key]; op != nil {
+			out = append(out, op)
+		}
+	}
+	return out
+}
+
+func (a *App) syncActiveOperationFields() {
+	a.official.installing = len(a.market.operations) > 0
+	a.market.operation = nil
+	for i := len(a.market.operationOrder) - 1; i >= 0; i-- {
+		if op := a.market.operations[a.market.operationOrder[i]]; op != nil {
+			a.market.operation = op
+			break
+		}
+	}
+}
+
+func (a *App) hasOperation(op *packageOperation) bool {
+	if op == nil || a.market.operations == nil {
+		return false
+	}
+	return a.market.operations[op.key] == op
+}
+
+func (a *App) rebindOperationKey(op *packageOperation, newID string) bool {
+	if op == nil || newID == "" || !a.hasOperation(op) {
+		return false
+	}
+	if existing := a.market.operations[newID]; existing != nil && existing != op {
+		return false
+	}
+	oldKey := op.key
+	delete(a.market.operations, oldKey)
+	op.key = newID
+	op.id = newID
+	a.market.operations[newID] = op
+	for i, k := range a.market.operationOrder {
+		if k == oldKey {
+			a.market.operationOrder[i] = newID
+			break
+		}
+	}
+	a.syncActiveOperationFields()
+	return true
+}
+
 func (a *App) beginPluginOperation(id, name, version string) (*packageOperation, context.Context) {
-	if a.official.installing {
+	key := id
+	if key == "" {
+		key = localInstallOpKey
+	}
+	if a.market.operations == nil {
+		a.market.operations = map[string]*packageOperation{}
+	}
+	if a.market.operations[key] != nil {
 		return nil, nil
 	}
 	a.flushPluginSettings()
@@ -72,30 +153,60 @@ func (a *App) beginPluginOperation(id, name, version string) (*packageOperation,
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
-	op := &packageOperation{id: id, name: name, version: version, phase: packageDownloading, cancel: cancel,
-		previouslyInstalled: pluginInstalled(a.pluginRepo.Installed(), id)}
-	a.official.installing = true
-	a.market.operation = op
-	a.market.feedback, a.market.feedbackID, a.market.failed = "", "", false
+	op := &packageOperation{
+		key:                 key,
+		id:                  id,
+		name:                name,
+		version:             version,
+		phase:               packageDownloading,
+		cancel:              cancel,
+		previouslyInstalled: id != "" && pluginInstalled(a.pluginRepo.Installed(), id),
+	}
+	a.market.operations[key] = op
+	a.market.operationOrder = append(a.market.operationOrder, key)
+	if id != "" && a.market.opErrors != nil {
+		delete(a.market.opErrors, id)
+	}
+	if a.market.feedbackID == id || id == "" {
+		a.market.feedback, a.market.feedbackID, a.market.failed = "", "", false
+	}
+	a.syncActiveOperationFields()
 	return op, ctx
 }
 
 func (a *App) finishPluginOperation(op *packageOperation, err error) {
-	if a.market.operation != op {
+	if !a.hasOperation(op) {
 		return
 	}
 	op.cancel()
-	a.official.installing = false
-	a.market.operation = nil
+	delete(a.market.operations, op.key)
+	nextOrder := a.market.operationOrder[:0]
+	for _, k := range a.market.operationOrder {
+		if k != op.key {
+			nextOrder = append(nextOrder, k)
+		}
+	}
+	a.market.operationOrder = nextOrder
+	a.syncActiveOperationFields()
 	a.market.feedbackID = op.id
 	if err != nil {
 		a.market.failed = !errors.Is(err, context.Canceled)
 		if a.market.failed {
-			a.market.feedback = locales.PluginCatalogFailed(err)
+			msg := locales.PluginCatalogFailed(err)
+			a.market.feedback = msg
+			if op.id != "" {
+				if a.market.opErrors == nil {
+					a.market.opErrors = map[string]string{}
+				}
+				a.market.opErrors[op.id] = msg
+			}
 		} else {
 			a.market.feedback = locales.MarketCancelled()
 		}
 		return
+	}
+	if op.id != "" && a.market.opErrors != nil {
+		delete(a.market.opErrors, op.id)
 	}
 	if !op.previouslyInstalled {
 		a.settingsDraft.Plugins.EnabledIDs = toggleID(a.settingsDraft.Plugins.EnabledIDs, op.id, true)
@@ -105,7 +216,14 @@ func (a *App) finishPluginOperation(op *packageOperation, err error) {
 	if a.config != nil {
 		if err := a.applySettings(a.settingsDraft); err != nil {
 			a.market.failed = true
-			a.market.feedback = locales.MarketSaveFailed() + " " + err.Error()
+			msg := locales.MarketSaveFailed() + " " + err.Error()
+			a.market.feedback = msg
+			if op.id != "" {
+				if a.market.opErrors == nil {
+					a.market.opErrors = map[string]string{}
+				}
+				a.market.opErrors[op.id] = msg
+			}
 			a.settingsDraft.Plugins.EnabledIDs = toggleID(a.settingsDraft.Plugins.EnabledIDs, op.id, containsFold(a.settings.Plugins.EnabledIDs, op.id))
 			a.plugins.Configure(a.pluginRepo.Installed(), a.settingsDraft.Plugins)
 			return
@@ -164,16 +282,32 @@ func (a *App) refreshOfficialCatalog(force bool) {
 }
 
 func (a *App) installOfficialPlugin(entry plugin.OfficialPlugin) {
-	if a.official.installing || a.official.catalog == nil || entry.Version == "" || a.official.client == nil {
+	if a.isPluginBusy(entry.ID) || a.official.catalog == nil || entry.Version == "" || a.official.client == nil {
 		return
 	}
 	op, ctx := a.beginPluginOperation(entry.ID, entry.Name, entry.Version)
+	if op == nil {
+		return
+	}
 	client := a.official.client
 	go func() {
 		defer op.cancel()
 		err := a.downloadAndInstallOfficial(ctx, client, entry, op)
 		a.publishUpdate(func() { a.finishPluginOperation(op, err) })
 	}()
+}
+
+// updateAllOfficialPlugins starts concurrent upgrades for every outdated official
+// plugin that is not already being updated and has all required host services.
+func (a *App) updateAllOfficialPlugins() {
+	if a.official.catalog == nil || a.official.client == nil {
+		return
+	}
+	for _, item := range a.marketItems() {
+		if item.UpdateAvailable() && item.Official != nil && !a.isPluginBusy(item.ID) && len(item.MissingServices()) == 0 {
+			a.installOfficialPlugin(*item.Official)
+		}
+	}
 }
 
 func (a *App) downloadAndInstallOfficial(ctx context.Context, client *plugin.CatalogClient, entry plugin.OfficialPlugin, op *packageOperation) error {
@@ -189,7 +323,7 @@ func (a *App) downloadAndInstallOfficial(ctx context.Context, client *plugin.Cat
 	archive := filepath.Join(work, "plugin.zip")
 	if err := client.DownloadWithProgress(ctx, entry, archive, func(downloaded, total int64) {
 		a.publishUpdate(func() {
-			if a.market.operation != op {
+			if !a.hasOperation(op) {
 				return
 			}
 			op.downloaded, op.total = downloaded, total
@@ -205,7 +339,7 @@ func (a *App) downloadAndInstallOfficial(ctx context.Context, client *plugin.Cat
 	}
 	op.committing.Store(true)
 	a.publishUpdate(func() {
-		if a.market.operation == op {
+		if a.hasOperation(op) {
 			op.phase = packageInstalling
 		}
 	})

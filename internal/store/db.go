@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,40 +25,37 @@ type DB struct {
 	path string
 }
 
-// OpenDB opens (and creates) the database, applies the additive schema and
-// keeps one consistent backup of an existing file before writes. If an existing
-// database is corrupt and cannot be opened or initialized, it is quarantined
-// aside and replaced with a fresh database so the launcher stays usable.
+// OpenDB only quarantines confirmed SQLITE_CORRUPT or SQLITE_NOTADB errors.
+// Busy locks, incompatible schemas and I/O errors must leave the database in place.
 func OpenDB(ctx context.Context, path string) (*DB, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
-	hadExisting := fileNonEmpty(path)
-	store, err := openAndInit(ctx, path)
-	if err != nil && hadExisting {
-		slog.Warn("database open failed, quarantining corrupt database", "path", path, "err", err)
-		quarantineCorruptDB(path)
-		store, err = openAndInit(ctx, path)
-		if err != nil {
-			return nil, err
-		}
-		return store, nil
+	info, statErr := os.Stat(path)
+	existed := statErr == nil && info.Size() > 0
+	db, err := openAndInit(ctx, path, existed)
+	var sqliteErr *sqlite.Error
+	if !existed || !errors.As(err, &sqliteErr) || (sqliteErr.Code != 11 && sqliteErr.Code != 26) {
+		return db, err
 	}
-	if err != nil {
-		return nil, err
+	if moveErr := quarantineCorruptDB(path); moveErr != nil {
+		return nil, errors.Join(err, moveErr)
 	}
-	if hadExisting {
-		store.backupOnce(ctx)
-	}
-	return store, nil
+	slog.Warn("quarantined corrupt database", "path", path, "err", err)
+	return openAndInit(ctx, path, false)
 }
 
-func openAndInit(ctx context.Context, path string) (*DB, error) {
+func openAndInit(ctx context.Context, path string, existing bool) (*DB, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{BusyTimeout: 5 * time.Second})
 	if err != nil {
 		return nil, err
 	}
 	store := &DB{db: db, path: path}
+	if existing {
+		if err := store.refreshBackup(ctx); err != nil {
+			slog.Warn("database snapshot failed", "err", err)
+		}
+	}
 	if err := store.initialize(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -65,57 +63,72 @@ func openAndInit(ctx context.Context, path string) (*DB, error) {
 	return store, nil
 }
 
-func fileNonEmpty(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Size() > 0
-}
-
-func quarantineCorruptDB(path string) {
-	suffix := ".corrupt-" + time.Now().UTC().Format("20060102-150405")
-	for _, ext := range []string{"", "-wal", "-shm"} {
+func quarantineCorruptDB(path string) error {
+	suffix := ".corrupt-" + time.Now().UTC().Format("20060102-150405.000000000")
+	var moved []string
+	for _, ext := range []string{"-wal", "-shm", ""} {
 		src := path + ext
-		if _, err := os.Stat(src); err == nil {
-			_ = os.Rename(src, src+suffix)
+		err := os.Rename(src, src+suffix)
+		if ext != "" && errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			for _, file := range moved {
+				err = errors.Join(err, os.Rename(file+suffix, file))
+			}
+			return err
+		}
+		moved = append(moved, src)
 	}
+	return nil
 }
 
-func (d *DB) backupOnce(ctx context.Context) {
-	backup := d.path + ".bak-0.1.0"
-	if _, err := os.Stat(backup); err == nil {
-		return
+// The single-instance launcher has not published this connection yet. MyGo
+// disallows VACUUM INTO, so require a complete checkpoint before copying.
+// Never replace the last snapshot with a partial or damaged copy.
+func (d *DB) refreshBackup(ctx context.Context) error {
+	backup := d.path + ".bak"
+	if info, err := os.Stat(backup); err == nil && info.Size() > 0 && time.Since(info.ModTime()) < 24*time.Hour {
+		return nil
 	}
-	tmp := backup + ".tmp"
-	_ = os.Remove(tmp)
-	if _, err := d.db.Execute(ctx, `VACUUM INTO ?`, tmp); err == nil {
-		if err := replaceFile(tmp, backup); err == nil {
-			return
-		}
-		_ = os.Remove(tmp)
-	}
-	_ = copyFileStream(d.path, backup)
-}
-
-func copyFileStream(src, dst string) error {
-	in, err := os.Open(src)
+	dir, err := os.MkdirTemp(filepath.Dir(d.path), ".snapshot-*")
 	if err != nil {
 		return err
 	}
-	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	defer os.RemoveAll(dir)
+	tmp := filepath.Join(dir, "snapshot.db")
+	rows, err := d.db.Query(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 3 || integer(rows.Values[0][0]) != 0 || integer(rows.Values[0][1]) != integer(rows.Values[0][2]) {
+		return errors.New("incomplete SQLite checkpoint")
 	}
+	src, err := os.Open(d.path)
 	if err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
-	return replaceFile(tmp, dst)
+	defer src.Close()
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	if err = errors.Join(err, dst.Close()); err != nil {
+		return err
+	}
+	check, err := sqlite.Open(ctx, tmp, sqlite.OpenOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	result, err := check.Query(ctx, "PRAGMA quick_check(1)")
+	if err = errors.Join(err, check.Close()); err != nil {
+		return err
+	}
+	if len(result.Values) != 1 || len(result.Values[0]) != 1 || text(result.Values[0][0]) != "ok" {
+		return errors.New("snapshot failed SQLite quick_check")
+	}
+	return replaceFile(tmp, backup)
 }
 
 func (d *DB) initialize(ctx context.Context) error {

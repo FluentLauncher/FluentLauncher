@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -95,6 +96,38 @@ func (c *ConfigStore) Save(value settings.LauncherSettings) error {
 	return nil
 }
 
+// ImportSettings publishes the JSON first, then commits all profiles in one
+// SQLite transaction. Restore the original file if the transaction fails.
+func (c *ConfigStore) ImportSettings(db *DB, pkg ConfigurationPackage) error {
+	if len(pkg.Profiles) == 0 {
+		return c.Save(pkg.Settings)
+	}
+	if db == nil {
+		return errors.New(locales.StoreFileIndexNoDatabase())
+	}
+	if err := pkg.Settings.Validate(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	before, err := os.ReadFile(c.path)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	if err := c.write(pkg.Settings); err != nil {
+		return err
+	}
+	if err := db.ImportProfiles(context.Background(), pkg.Profiles, pkg.IncludesLearning); err != nil {
+		if missing {
+			return errors.Join(err, os.Remove(c.path))
+		}
+		return errors.Join(err, c.writeBytes(before))
+	}
+	c.value = pkg.Settings
+	return nil
+}
+
 func (c *ConfigStore) write(value settings.LauncherSettings) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -103,6 +136,10 @@ func (c *ConfigStore) write(value settings.LauncherSettings) error {
 	if len(data) > maxSettingsBytes {
 		return errors.New(locales.StoreConfigTooLarge())
 	}
+	return c.writeBytes(data)
+}
+
+func (c *ConfigStore) writeBytes(data []byte) error {
 	if err := os.MkdirAll(c.dir, 0o755); err != nil {
 		return err
 	}

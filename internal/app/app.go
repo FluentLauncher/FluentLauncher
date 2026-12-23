@@ -847,6 +847,11 @@ func (a *App) applyLanguage() {
 
 // applySettings persists and applies the whole configuration.
 func (a *App) applySettings(value settings.LauncherSettings) error {
+	return a.applyConfiguration(store.ConfigurationPackage{Settings: value})
+}
+
+func (a *App) applyConfiguration(pkg store.ConfigurationPackage) error {
+	value := pkg.Settings
 	if err := value.Validate(); err != nil {
 		return err
 	}
@@ -873,7 +878,7 @@ func (a *App) applySettings(value settings.LauncherSettings) error {
 			return fmt.Errorf("%s: %w", locales.ShortcutsRegisterFailed(), err)
 		}
 	}
-	if err := a.config.Save(value); err != nil {
+	if err := a.config.ImportSettings(a.db, pkg); err != nil {
 		if shortcutsChanged {
 			_ = a.syncGlobalShortcuts(a.settings, false)
 		}
@@ -883,6 +888,22 @@ func (a *App) applySettings(value settings.LauncherSettings) error {
 		a.updates.available = nil
 		a.updates.notesOpen = false
 		a.updates.message = ""
+	}
+	if len(pkg.Profiles) > 0 {
+		a.profilesMu.Lock()
+		for _, p := range pkg.Profiles {
+			if !pkg.IncludesLearning {
+				old := a.profiles[p.EntryID]
+				p.UseCount = old.UseCount
+				p.LastUsedAt = old.LastUsedAt
+			}
+			a.profiles[p.EntryID] = p
+		}
+		a.profilesMu.Unlock()
+		profiles := a.profileMap()
+		for _, engine := range []*search.Engine{a.appEngine, a.fileEngine, a.customEngine, a.workspaceEngine} {
+			engine.UpdateProfiles(profiles)
+		}
 	}
 	previous := a.settings
 	a.settings = value

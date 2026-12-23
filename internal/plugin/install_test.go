@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,5 +68,35 @@ func makePluginZip(t *testing.T, path, executable string, traversal bool) {
 	}
 	if err := archive.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInstallPreservesPluginEndingInOld(t *testing.T) {
+	root := t.TempDir()
+	repo := NewRepository(filepath.Join(root, "plugins"))
+	src := filepath.Join(root, "echo.zip")
+	makePluginZip(t, src, "echo.exe", false)
+	if _, err := repo.Install(src, false); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(repo.Dir(), "official.echo.old")
+	if err := os.Rename(filepath.Join(repo.Dir(), "official.echo"), old); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(old, "plugin.json")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(strings.ReplaceAll(string(data), "official.echo", "official.echo.old")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, upgrade := range []bool{false, true} {
+		if _, err := repo.Install(src, upgrade); err != nil {
+			t.Fatal(err)
+		}
+		if len(repo.Installed()) != 2 {
+			t.Fatalf("lost neighboring plugin: %v", repo.Installed())
+		}
 	}
 }

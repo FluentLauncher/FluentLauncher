@@ -1127,27 +1127,11 @@ func (a *App) importConfig() {
 			a.settingsWin.Update(func() { a.settingsError = err.Error() })
 			return
 		}
-		var profiles map[string]model.Profile
-		if a.db != nil {
-			if err := a.db.ImportProfiles(context.Background(), pkg.Profiles, pkg.IncludesLearning); err == nil {
-				profiles, _ = a.db.LoadProfiles(context.Background())
-			}
-		}
 		a.settingsWin.Update(func() {
-			if err := a.applySettings(pkg.Settings); err != nil {
+			if err := a.applyConfiguration(pkg); err != nil {
+				a.settingsNotice = ""
 				a.settingsError = err.Error()
 				return
-			}
-			if profiles != nil {
-				a.profilesMu.Lock()
-				a.profiles = profiles
-				a.profilesMu.Unlock()
-				m := a.profileMap()
-				a.appEngine.UpdateProfiles(m)
-				a.fileEngine.UpdateProfiles(m)
-				a.customEngine.UpdateProfiles(m)
-				a.workspaceEngine.UpdateProfiles(m)
-				a.updateResults()
 			}
 			a.settingsError = ""
 			a.settingsNotice = locales.SettingsImportConfig()

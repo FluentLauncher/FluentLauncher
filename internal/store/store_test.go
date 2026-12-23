@@ -156,3 +156,57 @@ func TestQueryAffinitiesPersistenceAndResetLearning(t *testing.T) {
 		t.Fatalf("expected empty affinities after ResetLearning, got %+v err=%v", afterReset, err)
 	}
 }
+
+func TestOpenIncompatibleSchemaKeepsExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "launcher.db")
+	db, err := OpenDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.db.Execute(ctx, "ALTER TABLE schema_version RENAME COLUMN version TO previous_version"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if reopened, err := OpenDB(ctx, path); err == nil {
+		reopened.Close()
+		t.Fatal("incompatible schema silently replaced")
+	}
+	if moved, _ := filepath.Glob(path + ".corrupt-*"); len(moved) > 0 {
+		t.Fatal(moved)
+	}
+	if info, err := os.Stat(path + ".bak"); err != nil || info.Size() == 0 {
+		t.Fatal("missing consistent snapshot", err)
+	}
+}
+
+func TestImportRestoresConfigOnProfileError(t *testing.T) {
+	dir := t.TempDir()
+	c := NewConfigStore(dir)
+	old := settings.Default()
+	if err := c.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(c.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenDB(context.Background(), filepath.Join(dir, "launcher.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.db.Execute(context.Background(), "DROP TABLE entry_profiles"); err != nil {
+		t.Fatal(err)
+	}
+	next := old
+	next.HideOnStartup = !old.HideOnStartup
+	pkg := ConfigurationPackage{Settings: next, Profiles: []model.Profile{{EntryID: "sample"}}}
+	if err := c.ImportSettings(db, pkg); err == nil {
+		t.Fatal("failed database write reported as success")
+	}
+	after, err := os.ReadFile(c.path)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("configuration not restored", err)
+	}
+}

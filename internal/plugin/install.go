@@ -199,24 +199,39 @@ func (r *Repository) Install(source string, upgrade bool) (protocol.Registration
 	if registration.Manifest.ID != manifest.ID {
 		return protocol.Registration{}, errors.New(locales.PluginPackageIDMismatch())
 	}
-	backup := target + ".old"
-	_ = os.RemoveAll(backup)
-	if _, err := os.Stat(target); err == nil {
-		if err := os.Rename(target, backup); err != nil {
-			return protocol.Registration{}, err
-		}
-	}
-	if err := os.Rename(staging, target); err != nil {
-		if _, statErr := os.Stat(backup); statErr == nil {
-			_ = os.Rename(backup, target)
-		}
+	// A plugin ID may itself end with .old. Only clean up our private directory.
+	backupDir, err := os.MkdirTemp(r.dir, ".backup-*")
+	if err != nil {
 		return protocol.Registration{}, err
 	}
-	_ = os.RemoveAll(backup)
-	if err := r.refresh(); err != nil {
+	backup := filepath.Join(backupDir, "previous")
+	hadOld := false
+	if err = os.Rename(target, backup); err == nil {
+		hadOld = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(backupDir)
 		return protocol.Registration{}, err
 	}
-	return protocol.ReadManifest(target)
+	if err = os.Rename(staging, target); err == nil {
+		registration, err = protocol.ReadManifest(target)
+		if err == nil {
+			err = r.refresh()
+		}
+		if err == nil {
+			_ = os.RemoveAll(backupDir)
+			return registration, nil
+		}
+		if undo := os.Rename(target, staging); undo != nil {
+			return protocol.Registration{}, errors.Join(err, undo)
+		}
+	}
+	if hadOld {
+		if undo := os.Rename(backup, target); undo != nil {
+			return protocol.Registration{}, errors.Join(err, undo)
+		}
+	}
+	_ = os.Remove(backupDir)
+	return protocol.Registration{}, err
 }
 
 // Uninstall removes the package directory of one plugin. The directory is

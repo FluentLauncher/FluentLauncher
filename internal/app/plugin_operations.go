@@ -55,16 +55,7 @@ func (a *App) removePluginPackage(id string) error {
 
 func (a *App) finishPluginUninstall(id string, err error) {
 	if op := a.pluginOperation(id); op != nil {
-		op.cancel()
-		delete(a.market.operations, op.key)
-		nextOrder := a.market.operationOrder[:0]
-		for _, k := range a.market.operationOrder {
-			if k != op.key {
-				nextOrder = append(nextOrder, k)
-			}
-		}
-		a.market.operationOrder = nextOrder
-		a.syncActiveOperationFields()
+		a.endPluginOperation(op)
 	}
 	a.market.feedbackID, a.market.failed = id, err != nil
 	if err != nil {

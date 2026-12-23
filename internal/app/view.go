@@ -33,6 +33,9 @@ func (a *App) view(c *ui.Context) {
 		return
 	}
 	if a.panelView != nil {
+		// Plugin forms use the settings typography at the default panel scale.
+		theme.FontSize = max(settingsFontSize*0.85, theme.FontSize*settingsFontSize/float32(settings.DefaultTheme().FontSize))
+		c.SetTheme(&theme)
 		a.drawShell(c, &theme, func() { a.drawPluginView(c, &theme, a.panelView, false) })
 		return
 	}

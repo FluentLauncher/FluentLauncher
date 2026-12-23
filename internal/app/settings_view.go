@@ -12,9 +12,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"fluentlauncher/internal/core/model"
 	"fluentlauncher/internal/core/settings"
-	"fluentlauncher/internal/store"
 	"fluentlauncher/locales"
 )
 
@@ -85,7 +83,7 @@ func (a *App) settingsView(c *ui.Context) {
 			a.settingsSidebar(c, &theme, pages)
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				ui.Row(c).Padding(20, 24).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, pages[a.settingsPage]).FontSize(20).Bold().TextColor(theme.Text).Grow(1).
+					ui.Text(c, pages[a.settingsPage]).FontSize(c.Theme().FontSize + 7).Bold().TextColor(theme.Text).Grow(1).
 						ContentTransition(ui.ContentTransition{Animation: &feedbackMotion})
 				})
 				ui.Divider(c)
@@ -141,11 +139,11 @@ func (a *App) settingsView(c *ui.Context) {
 				ui.Row(c).Padding(8, 24).AlignItems(ui.Center).Children(func() {
 					switch {
 					case a.settingsError != "":
-						ui.Text(c, a.settingsError).FontSize(12).TextColor(theme.Danger)
+						ui.Text(c, a.settingsError).FontSize(c.Theme().FontSize - 1).TextColor(theme.Danger)
 					case a.settingsNotice != "":
-						ui.Text(c, a.settingsNotice).FontSize(12).TextColor(theme.Success)
+						ui.Text(c, a.settingsNotice).FontSize(c.Theme().FontSize - 1).TextColor(theme.Success)
 					default:
-						ui.Text(c, locales.SettingsAutoSave()).FontSize(11).TextColor(theme.TextMuted)
+						ui.Text(c, locales.SettingsAutoSave()).FontSize(c.Theme().FontSize - 2).TextColor(theme.TextMuted)
 					}
 				})
 			})
@@ -184,8 +182,8 @@ func (a *App) settingsSidebar(c *ui.Context, theme *ui.Theme, pages []string) {
 				row := ui.Row(c).Height(settingsSidebarRowHeight).Padding(9, 12).Gap(10).AlignItems(ui.Center).Radius(8).Background(background).
 					Transition(feedbackTransition)
 				row.Children(func() {
-					ui.Icon(c, pageIcons[i]).FontSize(16).TextColor(text)
-					ui.Text(c, name).FontSize(13).TextColor(text).Grow(1)
+					ui.Icon(c, pageIcons[i]).FontSize(c.Theme().FontSize + 3).TextColor(text)
+					ui.Text(c, name).FontSize(c.Theme().FontSize).TextColor(text).Grow(1)
 				})
 				if row.Clicked() {
 					a.shortcutEdit = shortcutEditor{}
@@ -205,7 +203,7 @@ func (a *App) settingsSidebar(c *ui.Context, theme *ui.Theme, pages []string) {
 func settingCard(c *ui.Context, title string, body func(c *ui.Context)) {
 	theme := c.Theme()
 	ui.Column(c).Gap(12).Padding(16, 18).Radius(10).Background(theme.Surface.Alpha(0.8)).Children(func() {
-		ui.Text(c, title).FontSize(14).Bold().TextColor(theme.Text)
+		ui.Text(c, title).FontSize(c.Theme().FontSize + 1).Bold().TextColor(theme.Text)
 		body(c)
 	})
 }
@@ -216,9 +214,9 @@ func settingRow(c *ui.Context, label, hint string, control func(c *ui.Context)) 
 	theme := c.Theme()
 	ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(theme.Text)
+			ui.Text(c, label).FontSize(c.Theme().FontSize).TextColor(theme.Text)
 			if hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(theme.TextMuted)
+				ui.Text(c, hint).FontSize(c.Theme().FontSize - 2).TextColor(theme.TextMuted)
 			}
 		})
 		control(c)
@@ -236,7 +234,7 @@ func (a *App) numberRow(c *ui.Context, label, hint string, value *int, low, high
 		row := ui.Row(c).Gap(10).AlignItems(ui.Center)
 		text := ui.Local[string](row, "text", func() string { return strconv.Itoa(*value) })
 		row.Children(func() {
-			field := ui.TextInput(c, text).Width(72).FontSize(13)
+			field := ui.TextInput(c, text).Width(72).FontSize(c.Theme().FontSize)
 			if field.Changed() {
 				if parsed, err := strconv.Atoi(strings.TrimSpace(*text)); err == nil && parsed >= low && parsed <= high {
 					*value = parsed
@@ -267,7 +265,7 @@ func (a *App) floatRow(c *ui.Context, label, hint string, value *float64, low, h
 		format := func(v float64) string { return strconv.FormatFloat(v, 'f', digits, 64) }
 		text := ui.Local[string](row, "text", func() string { return format(*value) })
 		row.Children(func() {
-			field := ui.TextInput(c, text).Width(72).FontSize(13)
+			field := ui.TextInput(c, text).Width(72).FontSize(c.Theme().FontSize)
 			if field.Changed() {
 				if parsed, err := strconv.ParseFloat(strings.TrimSpace(*text), 64); err == nil && parsed >= low && parsed <= high {
 					*value = math.Round(parsed/step) * step
@@ -381,7 +379,7 @@ func (a *App) colorRow(c *ui.Context, label, hint string, value *string, fallbac
 			if *value != "" {
 				shown = hexOf(picked)
 			}
-			ui.Text(c, shown).FontSize(12).TextColor(theme.TextMuted).Width(90).SingleLine()
+			ui.Text(c, shown).FontSize(c.Theme().FontSize - 1).TextColor(theme.TextMuted).Width(90).SingleLine()
 			if *value != "" && compactButton(c, locales.CommonReset()).Clicked() {
 				*value = ""
 			}
@@ -393,12 +391,12 @@ func (a *App) colorRow(c *ui.Context, label, hint string, value *string, fallbac
 // default: the settings window is dense, and a default button next to
 // thirteen-pixel labels reads as heavy.
 func compactButton(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Padding(4, 10).FontSize(13)
+	return ui.Button(c, label).Padding(4, 10).FontSize(c.Theme().FontSize)
 }
 
 // compactPrimaryButton is compactButton for the action the page saves with.
 func compactPrimaryButton(c *ui.Context, label string) ui.Element {
-	return ui.PrimaryButton(c, label).Padding(4, 10).FontSize(13)
+	return ui.PrimaryButton(c, label).Padding(4, 10).FontSize(c.Theme().FontSize)
 }
 
 func hexOf(col ui.Color) string {
@@ -413,7 +411,7 @@ func (a *App) sliderRow(c *ui.Context, label, hint string, value *float64, lo, h
 	settingRow(c, label, hint, func(c *ui.Context) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Slider(c, value, lo, hi).Width(200)
-			ui.Text(c, format(*value)).FontSize(12).TextColor(c.Theme().TextMuted).Width(52).SingleLine()
+			ui.Text(c, format(*value)).FontSize(c.Theme().FontSize - 1).TextColor(c.Theme().TextMuted).Width(52).SingleLine()
 		})
 	})
 }
@@ -618,7 +616,7 @@ func (a *App) appearancePage(c *ui.Context) {
 		settingCard(c, locales.SettingsImageCard(), func(c *ui.Context) {
 			settingRow(c, locales.SettingsImagePath(), locales.SettingsImagePathHint(), func(c *ui.Context) {
 				ui.Row(c).Gap(8).Children(func() {
-					ui.TextInput(c, &draft.ImagePath).Placeholder(locales.SettingsImagePlaceholder()).Width(260).FontSize(13)
+					ui.TextInput(c, &draft.ImagePath).Placeholder(locales.SettingsImagePlaceholder()).Width(260).FontSize(c.Theme().FontSize)
 					if compactButton(c, locales.SettingsImageChoose()).Clicked() {
 						go func() {
 							path, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -788,219 +786,6 @@ func (a *App) volumePage(c *ui.Context) {
 	})
 }
 
-func (a *App) sitesPage(c *ui.Context) {
-	settingCard(c, locales.SettingsSitesCard(), func(c *ui.Context) {
-		theme := c.Theme()
-		ui.Text(c, locales.SettingsSitesHint()).
-			FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
-		if len(a.settingsDraft.WebSites) == 0 {
-			ui.Text(c, locales.SettingsSitesEmpty()).FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
-		}
-		if conflicts := settings.SiteConflicts(a.settingsDraft.WebSites, a.enabledPluginKeywords()); len(conflicts) > 0 {
-			for _, msg := range conflicts {
-				ui.Text(c, msg).FontSize(theme.FontSize * 0.9).TextColor(theme.Warning).Wrap()
-			}
-		}
-		remove := -1
-		for i := range a.settingsDraft.WebSites {
-			site := &a.settingsDraft.WebSites[i]
-			c.Key(fmt.Sprintf("site:%d", i))
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c, &site.Keyword).Placeholder(locales.SettingsSitesKeyword()).Width(90)
-				ui.TextInput(c, &site.Name).Placeholder(locales.SettingsSitesName()).Width(130)
-				ui.TextInput(c, &site.URLTemplate).Placeholder(locales.SettingsSitesURLPlaceholder()).Grow(1)
-				ui.Switch(c, &site.Enabled)
-				if compactButton(c, locales.CommonDelete()).Clicked() {
-					remove = i
-					return
-				}
-			})
-			if remove >= 0 {
-				break
-			}
-		}
-		if remove >= 0 {
-			a.settingsDraft.WebSites = append(a.settingsDraft.WebSites[:remove], a.settingsDraft.WebSites[remove+1:]...)
-		}
-		if compactButton(c, locales.SettingsSitesAdd()).Clicked() {
-			a.settingsDraft.WebSites = append(a.settingsDraft.WebSites, settings.WebSearchSite{Enabled: true})
-		}
-	})
-}
-
-func (a *App) launchItemsPage(c *ui.Context) {
-	theme := c.Theme()
-	settingCard(c, locales.SettingsItemsCard(), func(c *ui.Context) {
-		if len(a.settingsDraft.CustomItems) == 0 {
-			ui.Text(c, locales.SettingsItemsEmpty()).FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
-		}
-		remove := -1
-		for i := range a.settingsDraft.CustomItems {
-			item := &a.settingsDraft.CustomItems[i]
-			itemID := item.ID
-			c.Key("custom:" + itemID)
-			ui.Column(c).FillWidth().Gap(6).Padding(8, 10).Radius(theme.Radius).Background(theme.Surface.Alpha(0.5)).Border(1, theme.Border).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c, &item.Name).Placeholder(locales.SettingsItemsName()).Width(140)
-					ui.TextInput(c, &item.Target).Placeholder(locales.SettingsItemsTarget()).Grow(1)
-					if compactButton(c, locales.CommonBrowse()).Clicked() {
-						go func(id string) {
-							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsItemsTarget()})
-							if err != nil || len(paths) == 0 {
-								return
-							}
-							a.publishUpdate(func() {
-								for j := range a.settingsDraft.CustomItems {
-									if a.settingsDraft.CustomItems[j].ID == id {
-										a.settingsDraft.CustomItems[j].Target = paths[0]
-										break
-									}
-								}
-							})
-						}(itemID)
-					}
-					ui.Switch(c, &item.Enabled)
-					if compactButton(c, locales.CommonDelete()).Clicked() {
-						remove = i
-					}
-				})
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c, &item.Arguments).Placeholder(locales.SettingsItemsArguments()).Width(140)
-					ui.TextInput(c, &item.WorkingDirectory).Placeholder(locales.SettingsItemsWorkingDir()).Grow(1)
-					if compactButton(c, locales.CommonBrowse()).Clicked() {
-						go func(id string) {
-							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsItemsWorkingDir(), Directory: true})
-							if err != nil || len(paths) == 0 {
-								return
-							}
-							a.publishUpdate(func() {
-								for j := range a.settingsDraft.CustomItems {
-									if a.settingsDraft.CustomItems[j].ID == id {
-										a.settingsDraft.CustomItems[j].WorkingDirectory = paths[0]
-										break
-									}
-								}
-							})
-						}(itemID)
-					}
-					ui.TextInput(c, &item.Aliases).Placeholder(locales.SettingsItemsAliases()).Width(130)
-					ui.Checkbox(c, &item.RunAsAdministrator, locales.SettingsItemsAdmin())
-				})
-			})
-			if remove >= 0 {
-				break
-			}
-		}
-		if remove >= 0 {
-			removedID := a.settingsDraft.CustomItems[remove].ID
-			a.settingsDraft.CustomItems = append(a.settingsDraft.CustomItems[:remove], a.settingsDraft.CustomItems[remove+1:]...)
-			for wi := range a.settingsDraft.Workspaces {
-				a.settingsDraft.Workspaces[wi].ItemIDs = toggleID(a.settingsDraft.Workspaces[wi].ItemIDs, removedID, false)
-			}
-		}
-		if compactButton(c, locales.SettingsItemsAdd()).Clicked() {
-			a.settingsDraft.CustomItems = append(a.settingsDraft.CustomItems, settings.CustomLaunchItem{
-				ID: settings.NewCustomItemID(), Enabled: true,
-			})
-		}
-	})
-	settingCard(c, locales.SettingsWorkspacesCard(), func(c *ui.Context) {
-		ui.Text(c, locales.SettingsWorkspacesHint()).FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
-		if len(a.settingsDraft.Workspaces) == 0 {
-			ui.Text(c, locales.SettingsWorkspacesEmpty()).FontSize(theme.FontSize * 0.92).TextColor(theme.TextMuted)
-		}
-		remove := -1
-		for i := range a.settingsDraft.Workspaces {
-			workspace := &a.settingsDraft.Workspaces[i]
-			c.Key("ws:" + workspace.ID)
-			ui.Column(c).FillWidth().Gap(8).Padding(8, 10).Radius(theme.Radius).Background(theme.Surface.Alpha(0.5)).Border(1, theme.Border).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c, &workspace.Name).Placeholder(locales.SettingsWorkspacesName()).Width(160)
-					ui.TextInput(c, &workspace.Aliases).Placeholder(locales.SettingsWorkspacesAliases()).Grow(1)
-					ui.Switch(c, &workspace.Enabled)
-					if compactButton(c, locales.CommonDelete()).Clicked() {
-						remove = i
-					}
-				})
-				if len(a.settingsDraft.CustomItems) == 0 {
-					ui.Text(c, locales.SettingsWorkspacesNoItems()).FontSize(theme.FontSize * 0.88).TextColor(theme.TextMuted)
-				} else {
-					ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-						for _, item := range a.settingsDraft.CustomItems {
-							item := item
-							label := item.Name
-							if strings.TrimSpace(label) == "" {
-								label = item.Target
-							}
-							if strings.TrimSpace(label) == "" {
-								label = item.ID
-							}
-							checked := containsFold(workspace.ItemIDs, item.ID)
-							c.Key("ws-pick:" + workspace.ID + ":" + item.ID)
-							if ui.Checkbox(c, &checked, label).Changed() {
-								workspace.ItemIDs = toggleID(workspace.ItemIDs, item.ID, checked)
-							}
-						}
-					})
-					if len(workspace.ItemIDs) > 1 {
-						ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-							for idx, id := range workspace.ItemIDs {
-								name := a.customItemDisplayName(id)
-								c.Key(fmt.Sprintf("ws-ord:%s:%d:%s", workspace.ID, idx, id))
-								ui.Row(c).Gap(4).Padding(2, 6).Radius(4).Background(theme.Surface).Border(1, theme.Border).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, fmt.Sprintf("%d. %s", idx+1, name)).FontSize(theme.FontSize * 0.85).TextColor(theme.Text)
-									if idx > 0 && compactButton(c, "↑").Clicked() {
-										workspace.ItemIDs[idx-1], workspace.ItemIDs[idx] = workspace.ItemIDs[idx], workspace.ItemIDs[idx-1]
-									}
-									if idx < len(workspace.ItemIDs)-1 && compactButton(c, "↓").Clicked() {
-										workspace.ItemIDs[idx], workspace.ItemIDs[idx+1] = workspace.ItemIDs[idx+1], workspace.ItemIDs[idx]
-									}
-								})
-							}
-						})
-					}
-				}
-			})
-			if remove >= 0 {
-				break
-			}
-		}
-		if remove >= 0 {
-			a.settingsDraft.Workspaces = append(a.settingsDraft.Workspaces[:remove], a.settingsDraft.Workspaces[remove+1:]...)
-		}
-		if compactButton(c, locales.SettingsWorkspacesAdd()).Clicked() {
-			a.settingsDraft.Workspaces = append(a.settingsDraft.Workspaces, settings.Workspace{ID: settings.NewWorkspaceID(), Enabled: true})
-		}
-	})
-}
-
-func (a *App) enabledPluginKeywords() []string {
-	if a.plugins == nil {
-		return nil
-	}
-	var out []string
-	for _, status := range a.plugins.Statuses() {
-		if status.Enabled {
-			out = append(out, status.Registration.Manifest.Keywords...)
-		}
-	}
-	return out
-}
-
-func (a *App) customItemDisplayName(id string) string {
-	for _, item := range a.settingsDraft.CustomItems {
-		if strings.EqualFold(item.ID, id) {
-			if strings.TrimSpace(item.Name) != "" {
-				return item.Name
-			}
-			if strings.TrimSpace(item.Target) != "" {
-				return item.Target
-			}
-		}
-	}
-	return id
-}
-
 // tailText keeps the end of a long message, where the actual error is, and
 // marks what it cut.
 func tailText(text string, limit int) string {
@@ -1009,70 +794,6 @@ func tailText(text string, limit int) string {
 		return text
 	}
 	return "…" + string(runes[len(runes)-limit:])
-}
-
-func (a *App) aboutPage(c *ui.Context) {
-	settingCard(c, locales.SettingsAboutCard(), func(c *ui.Context) {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if logo := a.brandBitmap(); logo != nil {
-				ui.Image(c, logo).Size(40, 40).Radius(9)
-			}
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "FluentLauncher").FontSize(14).Bold().TextColor(c.Theme().Text)
-				ui.Text(c, locales.SettingsAboutDataDir(a.dataDir)).FontSize(12).TextColor(c.Theme().TextMuted)
-			})
-		})
-		ui.Text(c, locales.SettingsAboutHiddenCount(a.hiddenCount())).FontSize(12).TextColor(c.Theme().TextMuted)
-	})
-	a.updateCard(c)
-	settingCard(c, locales.SettingsDataCard(), func(c *ui.Context) {
-		ui.Row(c).Gap(8).Children(func() {
-			if compactButton(c, locales.SettingsExportConfig()).Clicked() {
-				snapshot := a.settings
-				profiles := a.profileSlice()
-				go a.exportConfig(snapshot, profiles)
-			}
-			if compactButton(c, locales.SettingsImportConfig()).Clicked() {
-				a.importConfig()
-			}
-			resetLabel := locales.SettingsResetLearning()
-			if a.isConfirming("data.resetLearning") {
-				resetLabel = locales.SettingsConfirmAgain()
-			}
-			if compactButton(c, resetLabel).Clicked() {
-				if a.armOrConfirm("data.resetLearning") {
-					a.resetLearning()
-				}
-			}
-			if compactButton(c, locales.SettingsRestoreHidden()).Clicked() {
-				// One pass over the profiles, one engine refresh, one save
-				// burst: per-entry changeProfile would scan every engine and
-				// restart the search once per hidden entry.
-				a.profilesMu.Lock()
-				changed := make([]model.Profile, 0)
-				for id, profile := range a.profiles {
-					if profile.Hidden {
-						profile.Hidden = false
-						a.profiles[id] = profile
-						changed = append(changed, profile)
-					}
-				}
-				a.profilesMu.Unlock()
-				if db := a.db; db != nil && len(changed) > 0 {
-					a.queueWrite("", func() error { return db.ImportProfiles(context.Background(), changed, true) })
-				}
-				m := a.profileMap()
-				a.appEngine.UpdateProfiles(m)
-				a.fileEngine.UpdateProfiles(m)
-				a.customEngine.UpdateProfiles(m)
-				a.workspaceEngine.UpdateProfiles(m)
-				a.settingsError = ""
-				a.settingsNotice = locales.SettingsHiddenRestored(len(changed))
-				a.updateResults()
-			}
-		})
-	})
-	a.diagnosticsCard(c)
 }
 
 func containsFold(items []string, value string) bool {
@@ -1095,120 +816,6 @@ func toggleID(items []string, id string, enabled bool) []string {
 		out = append(out, id)
 	}
 	return out
-}
-
-func (a *App) exportConfig(snapshot settings.LauncherSettings, profiles []model.Profile) {
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: locales.SettingsDialogExportConfig(), DefaultPath: "FluentLauncher-config.json"})
-	if err != nil || path == "" {
-		return
-	}
-	pkg := store.ConfigurationPackage{Settings: snapshot, Profiles: profiles, IncludesLearning: true}
-	if err := a.config.Export(path, pkg); err != nil {
-		a.settingsWin.Update(func() { a.settingsError = err.Error() })
-		return
-	}
-	a.settingsWin.Update(func() {
-		a.settingsError = ""
-		a.settingsNotice = locales.SettingsExportConfig()
-	})
-}
-
-func (a *App) importConfig() {
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportConfig(), Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		pkg, err := a.config.Import(paths[0])
-		if err != nil {
-			a.settingsWin.Update(func() { a.settingsError = err.Error() })
-			return
-		}
-		a.settingsWin.Update(func() {
-			if err := a.applyConfiguration(pkg); err != nil {
-				a.settingsNotice = ""
-				a.settingsError = err.Error()
-				return
-			}
-			a.settingsError = ""
-			a.settingsNotice = locales.SettingsImportConfig()
-		})
-	}()
-}
-
-func (a *App) exportTheme(theme settings.ThemeSettings) {
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: locales.SettingsDialogExportTheme(), DefaultPath: "FluentLauncher-theme.zip",
-		Filters: []mygo.FileFilter{{Name: locales.SettingsDialogThemePackageFilter(), Extensions: []string{"zip"}}}})
-	if err != nil || path == "" {
-		return
-	}
-	if err := a.themes.Export(theme, path); err != nil {
-		a.settingsWin.Update(func() { a.settingsError = err.Error() })
-		return
-	}
-	a.settingsWin.Update(func() {
-		a.settingsError = ""
-		a.settingsNotice = locales.SettingsExportTheme()
-	})
-}
-
-func (a *App) importTheme() {
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SettingsDialogImportTheme(),
-			Filters: []mygo.FileFilter{{Name: locales.SettingsDialogThemePackageFilter(), Extensions: []string{"zip"}}}})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		theme, err := a.themes.Import(paths[0])
-		if err != nil {
-			a.settingsWin.Update(func() { a.settingsError = err.Error() })
-			return
-		}
-		a.settingsWin.Update(func() {
-			a.settingsDraft.Theme = theme
-			a.settingsError = ""
-			a.settingsNotice = locales.SettingsImportTheme()
-		})
-	}()
-}
-
-func (a *App) resetLearning() {
-	if a.db == nil {
-		return
-	}
-	db := a.db
-	// Clear before accepting new launches, so subsequent snapshots start at zero.
-	a.clearLearning()
-	a.queueWrite("", func() error {
-		if err := db.ResetLearning(context.Background()); err != nil {
-			return err
-		}
-		a.publishUpdate(a.finishResetLearning)
-		return nil
-	})
-}
-
-func (a *App) finishResetLearning() {
-	a.settingsError = ""
-	a.settingsNotice = locales.SettingsLearningResetDone()
-}
-
-// clearLearning runs on the UI thread.
-func (a *App) clearLearning() {
-	a.profilesMu.Lock()
-	for id, profile := range a.profiles {
-		profile.UseCount = 0
-		profile.LastUsedAt = nil
-		a.profiles[id] = profile
-	}
-	a.profilesMu.Unlock()
-	m := a.profileMap()
-	a.appEngine.UpdateProfiles(m)
-	a.fileEngine.UpdateProfiles(m)
-	a.customEngine.UpdateProfiles(m)
-	a.workspaceEngine.UpdateProfiles(m)
-	a.learning.ClearAffinities()
-	a.updateResults()
 }
 
 func cloneSettings(value settings.LauncherSettings) settings.LauncherSettings {

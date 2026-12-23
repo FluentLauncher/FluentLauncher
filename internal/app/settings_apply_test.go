@@ -15,9 +15,11 @@ func TestUnrelatedSettingsDoNotReconfigureSubsystems(t *testing.T) {
 	value.Files.EnableEverything = !value.Files.EnableEverything
 	// No native windows, catalog, plugins or hooks are provided. An unrelated
 	// edit must only persist its settings and publish the new snapshot.
-	if err := a.applySettings(value); err != nil {
-		t.Fatal(err)
-	}
+	a.saveConfiguration(store.ConfigurationPackage{Settings: value}, func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 	if a.currentSettings().WebSearchTemplate != value.WebSearchTemplate {
 		t.Fatal("settings snapshot not published")
 	}

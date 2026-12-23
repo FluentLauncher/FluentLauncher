@@ -470,7 +470,7 @@ func (a *App) drawControlBlock(c *ui.Context, theme *ui.Theme, sess *pluginViewS
 							*ptr = ""
 							a.dispatchCoalescedControlChange(sess, ctrl.ID, "")
 						}).Children(func() {
-							ui.Text(c, "×").FontSize(12).TextColor(theme.TextMuted)
+							ui.Text(c, "×").FontSize(theme.FontSize - 1).TextColor(theme.TextMuted)
 						})
 					}
 				})
@@ -648,7 +648,7 @@ func (a *App) renderEmbeddedSettingsView(c *ui.Context, theme *ui.Theme, manifes
 				pop.OnClick(func() {
 					a.openPluginView(manifest.ID, manifest.SettingsView, nil, true)
 				}).Children(func() {
-					ui.Text(c, "↗").FontSize(11).TextColor(theme.TextMuted)
+					ui.Text(c, "↗").FontSize(theme.FontSize - 2).TextColor(theme.TextMuted)
 				})
 			}
 		})

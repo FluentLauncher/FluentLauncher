@@ -10,6 +10,7 @@ import (
 
 	"fluentlauncher/internal/plugin"
 	"fluentlauncher/internal/plugin/protocol"
+	"fluentlauncher/internal/store"
 	"fluentlauncher/locales"
 )
 
@@ -175,21 +176,12 @@ func (a *App) beginPluginOperation(id, name, version string) (*packageOperation,
 }
 
 func (a *App) finishPluginOperation(op *packageOperation, err error) {
-	if !a.hasOperation(op) {
+	if !a.hasOperation(op) || a.deferUntilSaved(func() { a.finishPluginOperation(op, err) }) {
 		return
 	}
-	op.cancel()
-	delete(a.market.operations, op.key)
-	nextOrder := a.market.operationOrder[:0]
-	for _, k := range a.market.operationOrder {
-		if k != op.key {
-			nextOrder = append(nextOrder, k)
-		}
-	}
-	a.market.operationOrder = nextOrder
-	a.syncActiveOperationFields()
-	a.market.feedbackID = op.id
 	if err != nil {
+		a.endPluginOperation(op)
+
 		a.market.failed = !errors.Is(err, context.Canceled)
 		if a.market.failed {
 			msg := locales.PluginCatalogFailed(err)
@@ -214,20 +206,41 @@ func (a *App) finishPluginOperation(op *packageOperation, err error) {
 	// Finish includes durable configuration. Keep a disabled plugin disabled
 	// across updates and do not claim activation when saving failed.
 	if a.config != nil {
-		if err := a.applySettings(a.settingsDraft); err != nil {
-			a.market.failed = true
-			msg := locales.MarketSaveFailed() + " " + err.Error()
-			a.market.feedback = msg
-			if op.id != "" {
-				if a.market.opErrors == nil {
-					a.market.opErrors = map[string]string{}
-				}
-				a.market.opErrors[op.id] = msg
-			}
-			a.settingsDraft.Plugins.EnabledIDs = toggleID(a.settingsDraft.Plugins.EnabledIDs, op.id, containsFold(a.settings.Plugins.EnabledIDs, op.id))
-			a.plugins.Configure(a.pluginRepo.Installed(), a.settingsDraft.Plugins)
-			return
+		a.saveConfiguration(store.ConfigurationPackage{Settings: a.settingsDraft}, func(err error) { a.finishPluginActivation(op, err) })
+		return
+	}
+	a.finishPluginActivation(op, nil)
+}
+
+func (a *App) endPluginOperation(op *packageOperation) {
+	op.cancel()
+	delete(a.market.operations, op.key)
+	nextOrder := a.market.operationOrder[:0]
+	for _, k := range a.market.operationOrder {
+		if k != op.key {
+			nextOrder = append(nextOrder, k)
 		}
+	}
+	a.market.operationOrder = nextOrder
+	a.syncActiveOperationFields()
+	a.market.feedbackID = op.id
+}
+
+func (a *App) finishPluginActivation(op *packageOperation, err error) {
+	a.endPluginOperation(op)
+	if err != nil {
+		a.market.failed = true
+		msg := locales.MarketSaveFailed() + " " + err.Error()
+		a.market.feedback = msg
+		if op.id != "" {
+			if a.market.opErrors == nil {
+				a.market.opErrors = map[string]string{}
+			}
+			a.market.opErrors[op.id] = msg
+		}
+		a.settingsDraft.Plugins.EnabledIDs = toggleID(a.settingsDraft.Plugins.EnabledIDs, op.id, containsFold(a.settings.Plugins.EnabledIDs, op.id))
+		a.plugins.Configure(a.pluginRepo.Installed(), a.settingsDraft.Plugins)
+		return
 	}
 	a.plugins.Configure(a.pluginRepo.Installed(), a.settingsDraft.Plugins)
 	a.market.failed = false

@@ -15,7 +15,7 @@ import (
 
 func TestPluginViewLayoutsRenderWithTester(t *testing.T) {
 	a := &App{
-		settings: settings.Default(),
+		settings:   settings.Default(),
 		pluginWins: map[string]*pluginViewSession{},
 	}
 
@@ -235,6 +235,7 @@ func TestPluginViewCompactLayoutNoOverlapOrClip(t *testing.T) {
 		{"compact-640x360", 640, 360, false},
 		{"short-760x380", 760, 380, false},
 		{"default-760x560", 760, 560, false},
+		{"large-font", 920, 640, false},
 		{"detached-920x640", 920, 640, true},
 	}
 
@@ -251,6 +252,9 @@ func TestPluginViewCompactLayoutNoOverlapOrClip(t *testing.T) {
 				dropdownValues: map[string]*string{},
 				listHover:      -1,
 				listHoverNext:  -1,
+			}
+			if vp.name == "large-font" {
+				a.settings.Theme.FontSize = 21
 			}
 			sess.syncFromModel(vm)
 			a.panelView = sess

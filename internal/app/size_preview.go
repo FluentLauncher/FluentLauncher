@@ -56,9 +56,9 @@ func (a *App) panelSizePreview(c *ui.Context) {
 
 	ui.Column(c).Gap(8).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.SizePreviewHint()).FontSize(11).TextColor(theme.TextMuted).Grow(1)
+			ui.Text(c, locales.SizePreviewHint()).FontSize(c.Theme().FontSize - 2).TextColor(theme.TextMuted).Grow(1)
 			ui.Text(c, locales.SizePreviewDimensions(strconv.Itoa(a.settingsDraft.Width), strconv.Itoa(a.settingsDraft.Height))).
-				FontSize(12).TextColor(theme.Text)
+				FontSize(c.Theme().FontSize - 1).TextColor(theme.Text)
 			if ui.Button(c, locales.SizePreviewReset()).Clicked() {
 				defaults := settings.Default()
 				a.settingsDraft.Width = defaults.Width

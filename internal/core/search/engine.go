@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/phonetic"
 	"fluentlauncher/internal/core/settings"
 )
 
@@ -27,14 +28,14 @@ type indexedEntry struct {
 	initials  string
 	acronym   string
 	subtitle  string
-	aliases   []string
+	aliases   []aliasKey
 	rule      *atomic.Pointer[personalRule]
 	sortTitle string
 }
 
 type personalRule struct {
 	profile model.Profile
-	aliases []string
+	aliases []aliasKey
 }
 
 // Engine publishes immutable entry snapshots. Each entry's personal rule is
@@ -149,12 +150,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 	}
 	tokens := strings.Fields(Normalize(query))
 	normQuery := strings.Join(tokens, " ")
-	// The subsequence fallback only applies to tokens of 3+ runes; decide
-	// once per token, not once per entry.
-	subseqOK := make([]bool, len(tokens))
-	for i, token := range tokens {
-		subseqOK[i] = utf8.RuneCountInString(token) >= 3
-	}
+	terms := searchTerms(tokens)
 	now := time.Now()
 	affinityScores := e.queryAffinityScores(normQuery, now)
 
@@ -173,7 +169,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 		if hasAliases {
 			rule = entry.rule.Load()
 		}
-		score := scoreEntry(entry, rule, tokens, subseqOK)
+		score := scoreEntry(entry, rule, terms)
 		affinity := affinityScores[entry.id]
 		if len(tokens) > 0 && score == 0 {
 			// Allow strong exact query affinity (learned >= 2 times) to recall
@@ -263,10 +259,45 @@ func makePersonalRule(profile model.Profile) *personalRule {
 	return &personalRule{profile: profile, aliases: prepareAliases(model.Entry{}, profile)}
 }
 
-func prepareAliases(entry model.Entry, profile model.Profile) []string {
+type searchTerm struct {
+	text           string
+	full, initials string
+	subsequence    bool
+}
+
+func searchTerms(tokens []string) []searchTerm {
+	terms := make([]searchTerm, len(tokens))
+	for i, token := range tokens {
+		full, initials := phonetic.Query(token)
+		terms[i] = searchTerm{text: token, full: full, initials: initials, subsequence: utf8.RuneCountInString(token) >= 3}
+	}
+	return terms
+}
+
+type aliasKey struct {
+	text string
+	keys phonetic.Keys
+}
+
+func (a *aliasKey) score(term *searchTerm) int {
+	best := match(a.text, term.text, 12000)
+	if a.keys.Full != "" && best < 8500 {
+		best = max(best, phoneticScore(a.keys.Full, a.keys.Initials, term))
+	}
+	return best
+}
+
+func phoneticScore(full, initials string, term *searchTerm) int {
+	if term.full == "" {
+		return 0
+	}
+	return max(match(full, term.full, 8500), match(initials, term.initials, 8000))
+}
+
+func prepareAliases(entry model.Entry, profile model.Profile) []aliasKey {
 	all := append([]string{}, entry.Aliases...)
 	all = append(all, strings.FieldsFunc(profile.Alias, func(r rune) bool { return r == ';' || r == '；' })...)
-	out := make([]string, 0, len(all))
+	out := make([]aliasKey, 0, len(all))
 	seen := map[string]bool{}
 	for _, alias := range all {
 		alias = Normalize(strings.TrimSpace(alias))
@@ -274,34 +305,37 @@ func prepareAliases(entry model.Entry, profile model.Profile) []string {
 			continue
 		}
 		seen[alias] = true
-		out = append(out, alias)
+		key := aliasKey{text: alias}
+		if phonetic.HasHan(alias) {
+			key.keys = phonetic.Read(alias)
+		}
+		out = append(out, key)
 	}
 	return out
 }
 
-func scoreEntry(entry *indexedEntry, rule *personalRule, tokens []string, subseqOK []bool) int {
+func scoreEntry(entry *indexedEntry, rule *personalRule, terms []searchTerm) int {
 	total := 0
-	for j, token := range tokens {
+	for j := range terms {
+		term := &terms[j]
+		token := term.text
 		best := match(entry.title, token, 11000)
 		for _, alias := range entry.aliases {
 			if best >= 12000 {
 				break
 			}
-			best = max(best, match(alias, token, 12000))
+			best = max(best, alias.score(term))
 		}
 		if rule != nil && best < 12000 {
 			for _, alias := range rule.aliases {
 				if best >= 12000 {
 					break
 				}
-				best = max(best, match(alias, token, 12000))
+				best = max(best, alias.score(term))
 			}
 		}
-		if best < 8500 && entry.pinyin != entry.title {
-			best = max(best, match(entry.pinyin, token, 8500))
-		}
-		if best < 8000 && entry.initials != entry.title {
-			best = max(best, match(entry.initials, token, 8000))
+		if best < 8500 && term.full != "" && entry.pinyin != entry.title {
+			best = max(best, phoneticScore(entry.pinyin, entry.initials, term))
 		}
 		if best < 8000 && len(entry.acronym) > 1 && entry.acronym != entry.title && entry.acronym != entry.initials {
 			best = max(best, match(entry.acronym, token, 8000))
@@ -309,7 +343,7 @@ func scoreEntry(entry *indexedEntry, rule *personalRule, tokens []string, subseq
 		if best < 1000 && strings.Contains(entry.subtitle, token) {
 			best = 1000
 		}
-		if best == 0 && subseqOK[j] && subsequence(entry.title, token) {
+		if best == 0 && term.subsequence && subsequence(entry.title, token) {
 			best = 2000
 		}
 		if best == 0 {

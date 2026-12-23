@@ -83,7 +83,7 @@ func TestProfileCaseInsensitiveFileIDs(t *testing.T) {
 		{ID: fileID, Title: "report.pdf", Kind: model.File},
 		{ID: "file:C:\\USERS\\ALICE\\HIDDEN.TXT", Title: "hidden.txt", Kind: model.File},
 	}, map[string]model.Profile{
-		fileID:                           {EntryID: fileID, Alias: "周报", Pinned: true, UseCount: 5},
+		fileID:                              {EntryID: fileID, Alias: "周报", Pinned: true, UseCount: 5},
 		"file:C:\\USERS\\ALICE\\HIDDEN.TXT": {EntryID: "file:C:\\USERS\\ALICE\\HIDDEN.TXT", Hidden: true},
 	})
 	if got := e.Search(context.Background(), "周报", 10); len(got) == 0 || got[0].Entry.ID != fileID {
@@ -116,5 +116,26 @@ func TestLauncherCommandsSingleLetterDoesNotDominate(t *testing.T) {
 	}
 	if prefix[0].Score >= exact[0].Score {
 		t.Fatalf("prefix score %d should be lower than exact score %d", prefix[0].Score, exact[0].Score)
+	}
+}
+
+func TestChineseReadingsAndMixedInput(t *testing.T) {
+	engine := NewEngine()
+	engine.ReplaceEntries([]model.Entry{
+		{ID: "wechat", Title: "微信"},
+		{ID: "music", Title: "网易云音乐"},
+		{ID: "bank", Title: "招商银行"},
+		{ID: "browser", Title: "QQ 浏览器"},
+		{ID: "editor", Title: "Visual Studio Code", Aliases: []string{"代码编辑器"}},
+	}, map[string]model.Profile{"editor": {EntryID: "editor", Alias: "工作项目"}})
+	for query, want := range map[string]string{
+		"wei信": "wechat", "微xin": "wechat", "w信": "wechat", "微信": "wechat", "ＷＸ": "wechat", "weixin": "wechat",
+		"wangyiyunyinyue": "music", "wyyyy": "music", "zsyh": "bank", "qqllq": "browser", "qllq": "browser", "qqliulanqi": "browser",
+		"daimabianjiqi": "editor", "dmbjq": "editor", "gzxm": "editor", "gongzuoxiangmu": "editor",
+	} {
+		results := engine.Search(context.Background(), query, 5)
+		if len(results) == 0 || results[0].Entry.ID != want {
+			t.Errorf("%s: want %s, got %+v", query, want, results)
+		}
 	}
 }

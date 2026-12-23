@@ -13,7 +13,8 @@ import (
 	"strings"
 	"unicode"
 
-	gopinyin "github.com/mozillazg/go-pinyin"
+	"fluentlauncher/internal/core/phonetic"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Target is how Windows opens one entry: a protocol URI such as
@@ -84,10 +85,15 @@ func Search(query string, limit int) []Match {
 	if len(tokens) == 0 {
 		return nil
 	}
+	terms := make([]term, len(tokens))
+	for i, token := range tokens {
+		full, initials := phonetic.Query(token)
+		terms[i] = term{text: token, full: full, initials: initials}
+	}
 	out := make([]Match, 0, 16)
 	for i := range index {
 		entry := &index[i]
-		match, ok := entry.match(tokens)
+		match, ok := entry.match(terms)
 		if !ok {
 			continue
 		}
@@ -145,11 +151,13 @@ type indexed struct {
 	latin    string
 	category string
 	keywords []string
-	initials string
+	keys     phonetic.Keys
 	acronym  string
 }
 
-func (i *indexed) match(tokens []string) (Match, bool) {
+type term struct{ text, full, initials string }
+
+func (i *indexed) match(tokens []term) (Match, bool) {
 	match := Match{Entry: i.entry}
 	hits := 0
 	for _, token := range tokens {
@@ -167,13 +175,19 @@ func (i *indexed) match(tokens []string) (Match, bool) {
 	return match, true
 }
 
-func (i *indexed) tokenScore(token string) int {
+func (i *indexed) tokenScore(t term) int {
+	token := t.text
 	best := fieldScore(i.title, token, titleExact, titlePrefix, titleContains)
 	for _, keyword := range i.keywords {
 		best = max(best, fieldScore(keyword, token, keywordExact, keywordPrefix, keywordContains))
 	}
 	best = max(best, fieldScore(i.latin, token, latinExact, latinPrefix, latinContains))
-	best = max(best, fieldScore(i.initials, token, initialsExact, initialsPrefix, 0))
+	if t.full != "" {
+		best = max(best, fieldScore(i.keys.Initials, t.initials, initialsExact, initialsPrefix, 0))
+		if len(t.full) > 1 {
+			best = max(best, fieldScore(i.keys.Full, t.full, 6100, 5800, 0))
+		}
+	}
 	if len(i.acronym) > 1 {
 		best = max(best, fieldScore(i.acronym, token, acronymExact, acronymPrefix, 0))
 	}
@@ -200,7 +214,7 @@ func fieldScore(value, token string, exact, prefix, contains int) int {
 }
 
 func normalize(text string) string {
-	return strings.ToLower(strings.TrimSpace(text))
+	return strings.ToLower(norm.NFKC.String(strings.TrimSpace(text)))
 }
 
 func buildIndex(entries []Entry) []indexed {
@@ -216,28 +230,11 @@ func buildIndex(entries []Entry) []indexed {
 			latin:    normalize(entry.Latin),
 			category: normalize(entry.Category),
 			keywords: keywords,
-			initials: initials(entry.Title),
+			keys:     phonetic.Read(entry.Title),
 			acronym:  acronym(entry.Latin),
 		}
 	}
 	return out
-}
-
-// initials turns a Chinese title into pinyin initials and keeps Latin letters,
-// so 声音设置 gives "sysz" and "Wi-Fi" gives "wifi".
-func initials(text string) string {
-	var b strings.Builder
-	args := gopinyin.NewArgs()
-	args.Style = gopinyin.FirstLetter
-	for _, r := range text {
-		switch {
-		case isHan(r):
-			b.WriteString(strings.Join(gopinyin.LazyPinyin(string(r), args), ""))
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return b.String()
 }
 
 // acronym takes the first letter of every Latin word, so "Control Panel"
@@ -259,10 +256,4 @@ func acronym(text string) string {
 		return ""
 	}
 	return b.String()
-}
-
-// isHan reports whether r is a Han character; the same ranges the launcher's
-// pinyin index uses.
-func isHan(r rune) bool {
-	return r >= 0x3400 && r <= 0x4DBF || r >= 0x4E00 && r <= 0x9FFF
 }

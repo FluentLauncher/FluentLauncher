@@ -16,6 +16,7 @@ type FileRule struct {
 func (e *Engine) FileRules(query string, profiles []model.Profile) map[string]FileRule {
 	now := time.Now()
 	tokens := strings.Fields(Normalize(query))
+	terms := searchTerms(tokens)
 	affinity := e.queryAffinityScores(strings.Join(tokens, " "), now)
 	rules := make(map[string]FileRule, len(profiles))
 	for _, profile := range profiles {
@@ -24,10 +25,10 @@ func (e *Engine) FileRules(query string, profiles []model.Profile) map[string]Fi
 		if !rule.Hidden && profile.Alias != "" && len(tokens) > 0 {
 			aliases := prepareAliases(model.Entry{}, profile)
 			score := 0
-			for _, token := range tokens {
+			for _, term := range terms {
 				best := 0
 				for _, alias := range aliases {
-					best = max(best, match(alias, token, 12000))
+					best = max(best, alias.score(&term))
 				}
 				if best == 0 {
 					score = 0

@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"fluentlauncher/internal/core/model"
 )
@@ -32,10 +31,7 @@ func TestTopKMatchesFullSort(t *testing.T) {
 	for _, query := range []string{"", "alpha", "a", "wx", "vsc", "项目", "code", "应用", "ide", "项目 tools", "zzzzz"} {
 		for _, limit := range []int{1, 20, 500} {
 			tokens := strings.Fields(Normalize(query))
-			fallback := make([]bool, len(tokens))
-			for i, token := range tokens {
-				fallback[i] = utf8.RuneCountInString(token) >= 3
-			}
+			terms := searchTerms(tokens)
 			var want []model.Result
 			for i := range e.entries {
 				entry := &e.entries[i]
@@ -47,7 +43,7 @@ func TestTopKMatchesFullSort(t *testing.T) {
 				if profile.Hidden {
 					continue
 				}
-				score := scoreEntry(entry, rule, tokens, fallback)
+				score := scoreEntry(entry, rule, terms)
 				if len(tokens) > 0 && score == 0 {
 					continue
 				}

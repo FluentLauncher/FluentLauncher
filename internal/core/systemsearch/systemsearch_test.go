@@ -39,6 +39,10 @@ func TestSearchFirstResult(t *testing.T) {
 		want  []string // the first result is one of these
 	}{
 		{"控制面板", []string{"控制面板"}},
+		{"kongzhimianban", []string{"控制面板"}},
+		{"wangluolianjie", []string{"网络连接"}},
+		{"renwu管理器", []string{"任务管理器"}},
+		{"sy设置", []string{"声音设置"}},
 		{"显示设置", []string{"显示设置"}},
 		{"display", []string{"显示设置"}},
 		{"wifi", []string{"Wi-Fi"}},

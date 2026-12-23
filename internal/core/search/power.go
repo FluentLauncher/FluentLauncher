@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/phonetic"
 	"fluentlauncher/locales"
 )
 
@@ -32,9 +33,10 @@ type systemCommandDef struct {
 	Category  func() string
 	Dangerous bool
 	Keywords  []string
+	readings  []phonetic.Keys
 }
 
-var systemCommandCatalog = []systemCommandDef{
+var systemCommandCatalog = indexSystemCommands([]systemCommandDef{
 	// System power commands
 	{
 		ID:       PowerLockID,
@@ -110,22 +112,33 @@ var systemCommandCatalog = []systemCommandDef{
 		Title:    locales.SysToggleMuteTitle,
 		Desc:     locales.SysToggleMuteDesc,
 		Category: locales.QuickSysCategory,
-		Keywords: []string{"静音", "切换静音", "取消静音", "靜音", "切換靜音", "jingyin", "jy", "mute", "unmute", "toggle mute"},
+		Keywords: []string{"静音", "切换系统静音", "切换静音", "取消静音", "靜音", "切換靜音", "jingyin", "jy", "mute", "unmute", "toggle mute"},
 	},
 	{
 		ID:       SysToggleThemeID,
 		Title:    locales.SysToggleThemeTitle,
 		Desc:     locales.SysToggleThemeDesc,
 		Category: locales.QuickSysCategory,
-		Keywords: []string{"深色模式", "浅色模式", "暗黑模式", "切换主题", "深色", "浅色", "切換主題", "shense", "qianshe", "dark mode", "light mode", "toggle theme", "darkmode"},
+		Keywords: []string{"深色模式", "切换 Windows 深色/浅色模式", "浅色模式", "暗黑模式", "切换主题", "深色", "浅色", "切換主題", "shense", "qianshe", "dark mode", "light mode", "toggle theme", "darkmode"},
 	},
 	{
 		ID:       SysFlushDNSID,
 		Title:    locales.SysFlushDnsTitle,
 		Desc:     locales.SysFlushDnsDesc,
 		Category: locales.QuickSysCategory,
-		Keywords: []string{"刷新dns", "清理dns", "重新整理dns", "flushdns", "flush dns", "dns"},
+		Keywords: []string{"刷新dns", "刷新 DNS 缓存", "清理dns", "重新整理dns", "flushdns", "flush dns", "dns"},
 	},
+})
+
+func indexSystemCommands(commands []systemCommandDef) []systemCommandDef {
+	for i := range commands {
+		for _, keyword := range commands[i].Keywords {
+			if phonetic.HasHan(keyword) {
+				commands[i].readings = append(commands[i].readings, phonetic.Read(keyword))
+			}
+		}
+	}
+	return commands
 }
 
 // IsSystemCommand reports whether id is a built-in power or quick system command.
@@ -173,15 +186,29 @@ func (p PowerCommandsProvider) Search(ctx context.Context, q Query, limit int) (
 	if limit <= 0 || !p.Supports(q) {
 		return nil, nil
 	}
-	lower := strings.ToLower(strings.TrimSpace(q.Text))
+	lower := Normalize(strings.TrimSpace(q.Text))
 	if lower == "" {
 		return nil, nil
 	}
 	allowPrefix := len([]rune(lower)) >= 2 || hasNonASCII(lower)
+	full, initials := phonetic.Query(lower)
 	var out []model.Result
 	for _, cmd := range systemCommandCatalog {
 		title := cmd.Title()
 		score := scoreSystemCommand(lower, title, cmd.Keywords, allowPrefix)
+		// Use prefix-only phonetic fallback so partial syllables inside a
+		// longer word cannot promote an unrelated power command.
+		if score == 0 && len(full) > 1 {
+			for _, keys := range cmd.readings {
+				if keys.Full == full || keys.Initials == initials {
+					score = 8500
+					break
+				}
+				if strings.HasPrefix(keys.Full, full) || strings.HasPrefix(keys.Initials, initials) {
+					score = 6000
+				}
+			}
+		}
 		if score <= 0 {
 			continue
 		}

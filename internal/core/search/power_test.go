@@ -30,6 +30,10 @@ func TestPowerCommandsProviderSearchAndToggle(t *testing.T) {
 		{"mute", SysToggleMuteID},
 		{"深色模式", SysToggleThemeID},
 		{"flushdns", SysFlushDNSID},
+		{"sx dnshc", SysFlushDNSID},
+		{"qiehuanxitongjingyin", SysToggleMuteID},
+		{"qhxtjy", SysToggleMuteID},
+		{"chongqi电脑", PowerRestartID},
 	}
 	for _, tc := range cases {
 		res, err := p.Search(context.Background(), ParseQuery(tc.query), 10)

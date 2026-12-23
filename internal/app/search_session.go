@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,9 @@ func (a *App) updateResults() {
 		if _, _, matchedSite := settings.MatchSite(snap.WebSites, q.Text); !matchedSite {
 			q.Scope = search.ScopePlugins
 		}
+	}
+	if q.Scope == search.ScopeAll || q.Scope == search.ScopePlugins {
+		providers = append(slices.Clone(providers), a.ensureShortcutCache().catalog)
 	}
 	providers = a.measuredProviders(providers, q, generation)
 	go func() {
@@ -149,6 +153,10 @@ func (a *App) executeSelected(action model.EntryAction) {
 	}
 	entry, ok := a.selected()
 	if !ok {
+		return
+	}
+	if action == model.Open && entry.Kind == model.Command && entry.PluginID != "" {
+		a.executeCatalogCommand(entry)
 		return
 	}
 	if action == model.Open && strings.HasPrefix(entry.ID, "tool-query:") {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/search"
 	"fluentlauncher/internal/core/settings"
 	"fluentlauncher/internal/core/shortcuts"
 	"fluentlauncher/locales"
@@ -166,6 +168,27 @@ func (a *App) registerHotkey() {
 	a.hotkeyNotice = locales.HotkeyAllOccupied()
 }
 
+// Recheck the live manifest: a package may have changed since the row was built.
+func (a *App) executeCatalogCommand(entry model.Entry) {
+	for _, cmd := range a.shortcutCommands(a.settings) {
+		if cmd.ID != entry.ID || !cmd.Available || !cmd.PluginEnabled || !search.EntriesEqual(pluginCommandEntry(cmd), entry) {
+			continue
+		}
+		if cmd.PluginCommand.Activation == "showQuery" {
+			a.query = cmd.PluginCommand.Query
+			a.updateResults()
+			a.input.Focus()
+			return
+		}
+		// A search action dismisses the panel, even for a command whose hotkey is global.
+		a.finishPanel()
+		a.invokePluginCommand(cmd)
+		return
+	}
+	a.notice = locales.ShortcutsUnavailable()
+	a.updateResults()
+}
+
 func (a *App) runPluginCommand(command shortcutCommand) {
 	if a.shortcutEdit.ID != "" || !command.Available {
 		return
@@ -174,6 +197,16 @@ func (a *App) runPluginCommand(command shortcutCommand) {
 		a.showWithQuery(command.PluginCommand.Query)
 		return
 	}
+	if a.pluginCommandBusy[command.ID] {
+		return
+	}
+	if command.Scope != shortcuts.Global {
+		a.hidePanel()
+	}
+	a.invokePluginCommand(command)
+}
+
+func (a *App) invokePluginCommand(command shortcutCommand) {
 	if a.pluginCommandBusy == nil {
 		a.pluginCommandBusy = map[string]bool{}
 	}
@@ -181,9 +214,6 @@ func (a *App) runPluginCommand(command shortcutCommand) {
 		return
 	}
 	a.pluginCommandBusy[command.ID] = true
-	if command.Scope != shortcuts.Global {
-		a.hidePanel()
-	}
 	manager := a.plugins
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute+5*time.Second)

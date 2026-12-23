@@ -141,3 +141,19 @@ func BenchmarkToolRouting(b *testing.B) {
 		})
 	}
 }
+
+func TestCatalogDiscoversToolByPinyinWithoutRunningIt(t *testing.T) {
+	cfg := settings.Default()
+	catalog := NewCommandCatalog(nil, cfg)
+	for _, text := range []string{"jsq", "jisuanqi", "计算器"} {
+		results, err := catalog.Search(context.Background(), ParseQuery(text), 5)
+		if err != nil || len(results) != 1 || results[0].Entry.ID != "tool-query:calc" || results[0].Entry.Kind != model.Command {
+			t.Fatal(text, results, err)
+		}
+	}
+	cfg.EnableCalculator = false
+	results, err := NewCommandCatalog(nil, cfg).Search(context.Background(), ParseQuery("jsq"), 5)
+	if err != nil || len(results) != 0 {
+		t.Fatal("disabled calculator was indexed", results, err)
+	}
+}

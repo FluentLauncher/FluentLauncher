@@ -25,10 +25,10 @@ func (LauncherCommands) Search(ctx context.Context, q Query, limit int) ([]model
 	if text == "" {
 		return nil, nil
 	}
-	lower := strings.ToLower(text)
+	lower := Normalize(text)
 	allowPrefix := len([]rune(lower)) >= 2 || hasNonASCII(lower)
 	score := 0
-	for _, keyword := range []string{"设置", "设置中心", "配置", "settings", "setting", "shezhi", "sz"} {
+	for _, keyword := range []string{"设置", "设置中心", "配置", "設定", "設置", "settings", "setting", "shezhizhongxin", "szzx", "peizhi", "pz", "shezhi", "sz"} {
 		kw := strings.ToLower(keyword)
 		if kw == lower {
 			score = 30000

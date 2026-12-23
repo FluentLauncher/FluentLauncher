@@ -291,6 +291,7 @@ func (a *App) ready() {
 	// Views rebuild themselves when the language changes; what the app set
 	// once — window titles and the tray menu — it sets again here.
 	mygo.App.OnLocaleChanged(func(loc string) {
+		a.invalidateShortcutCache()
 		if a.settingsWin != nil {
 			a.settingsWin.SetTitle(locales.SettingsWindowTitle())
 		}
@@ -391,7 +392,10 @@ func (a *App) ready() {
 	a.setUpTray()
 	a.plugins.OnCommandsChanged(func() {
 		a.invalidateShortcutCache()
-		a.publishUpdate(func() { a.registerHotkey() })
+		a.publishUpdate(func() {
+			a.registerHotkey()
+			a.updateResults()
+		})
 	})
 	// Attach the window and command callbacks before background plugins start.
 	go func() {
@@ -403,7 +407,6 @@ func (a *App) ready() {
 			installed := a.pluginRepo.Installed()
 			a.plugins.Configure(installed, a.settings.Plugins)
 			slog.Info("plugins_configured", "installed", len(installed), "enabled", len(a.settings.Plugins.EnabledIDs))
-			a.updateResults()
 		})
 	}()
 	a.applyTheme()

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/search"
 	"fluentlauncher/internal/core/settings"
 	"fluentlauncher/internal/core/shortcuts"
 	"fluentlauncher/internal/plugin/protocol"
@@ -17,6 +18,7 @@ type shortcutCommand struct {
 	shortcuts.Command
 	Title, Group, Description string
 	PluginCommand             protocol.Command
+	PluginEnabled             bool
 }
 
 type shortcutEditor struct {
@@ -89,12 +91,18 @@ func (a *App) shortcutCommands(value settings.LauncherSettings) []shortcutComman
 				commands = append(commands, shortcutCommand{
 					Command: shortcuts.Command{ID: "plugin:" + manifest.ID + ":" + command.ID, Scope: command.Scope, Defaults: command.DefaultShortcuts, PluginID: manifest.ID,
 						Available: containsFold(value.Plugins.EnabledIDs, manifest.ID) && !status.Paused && !status.Replacing},
-					Title: command.Title, Group: manifest.Name, Description: command.Description, PluginCommand: command,
+					Title: command.Title, Group: manifest.Name, Description: command.Description, PluginCommand: command, PluginEnabled: status.Enabled,
 				})
 			}
 		}
 	}
 	return commands
+}
+
+func pluginCommandEntry(command shortcutCommand) model.Entry {
+	return model.Entry{ID: command.ID, Title: command.Title, Subtitle: command.Group, Kind: model.Command,
+		SourceID: "commands", PluginID: command.PluginID, PluginResult: command.PluginCommand.ID,
+		LaunchTarget: command.PluginCommand.Query}
 }
 
 func commandDefinitions(commands []shortcutCommand) []shortcuts.Command {
@@ -123,6 +131,7 @@ type shortcutCache struct {
 	pluginEpoch  uint64
 	byID         map[string]compiledShortcut
 	pluginSearch []shortcutCommand
+	catalog      *search.CommandCatalog
 }
 
 func shortcutSettingsFingerprint(value settings.LauncherSettings) uint64 {
@@ -159,8 +168,8 @@ func shortcutSettingsFingerprint(value settings.LauncherSettings) uint64 {
 }
 
 func (a *App) invalidateShortcutCache() {
+	// A plugin worker can invalidate this cache. Only the UI reads or writes the snapshot.
 	a.pluginCmdEpoch.Add(1)
-	a.shortcutsCache.valid = false
 }
 
 func (a *App) ensureShortcutCache() *shortcutCache {
@@ -176,6 +185,7 @@ func (a *App) ensureShortcutCache() *shortcutCache {
 	}
 	byID := make(map[string]compiledShortcut, len(commands))
 	var pluginSearch []shortcutCommand
+	var entries []model.Entry
 	for _, cmd := range commands {
 		binding := shortcuts.Effective(cmd.Command, a.settings.Shortcuts)
 		if !cmd.Available || (cmd.PluginID != "" && conflicted[cmd.ID]) {
@@ -204,6 +214,9 @@ func (a *App) ensureShortcutCache() *shortcutCache {
 			primaryHint: primaryHint,
 			fullHint:    fullHint,
 		}
+		if cmd.PluginEnabled && cmd.Available {
+			entries = append(entries, pluginCommandEntry(cmd))
+		}
 		if cmd.PluginID != "" && cmd.Scope == shortcuts.Search && cmd.Available && binding.Enabled {
 			pluginSearch = append(pluginSearch, cmd)
 		}
@@ -214,6 +227,7 @@ func (a *App) ensureShortcutCache() *shortcutCache {
 		pluginEpoch:  epoch,
 		byID:         byID,
 		pluginSearch: pluginSearch,
+		catalog:      search.NewCommandCatalog(entries, a.settings),
 	}
 	return &a.shortcutsCache
 }

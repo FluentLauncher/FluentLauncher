@@ -68,21 +68,29 @@ func ToolName(id string) string {
 	return names[id]
 }
 
+func toolCommandsForSettings(cfg settings.LauncherSettings) []model.Entry {
+	var entries []model.Entry
+	for _, option := range cfg.Tools {
+		if !cfg.Tool(option.ID).Enabled || len(option.Keywords) == 0 {
+			continue
+		}
+		target := "tool " + option.Keywords[0]
+		entries = append(entries, model.Entry{
+			ID: "tool-query:" + option.ID, Title: ToolName(option.ID),
+			Subtitle: target, Kind: model.Command, SourceID: "utilities", LaunchTarget: target + " ",
+		})
+	}
+	return entries
+}
+
 func toolsSearch(q Query, cfg settings.LauncherSettings) ([]model.Result, error) {
 	if q.ToolID == "" {
 		if strings.TrimSpace(q.Text) != "" {
 			return nil, fmt.Errorf("%s: %s", locales.ToolsUnknown(), q.Text)
 		}
 		var results []model.Result
-		for _, option := range cfg.Tools {
-			if !cfg.Tool(option.ID).Enabled {
-				continue
-			}
-			results = append(results, model.Result{Entry: model.Entry{
-				ID: "tool-query:" + option.ID, Title: ToolName(option.ID),
-				Subtitle: "tool " + option.Keywords[0], Kind: model.Command, SourceID: "utilities",
-				LaunchTarget: "tool " + option.Keywords[0] + " ",
-			}, Score: 20000})
+		for _, entry := range toolCommandsForSettings(cfg) {
+			results = append(results, model.Result{Entry: entry, Score: 20000})
 		}
 		return results, nil
 	}

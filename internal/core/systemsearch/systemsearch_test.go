@@ -253,3 +253,9 @@ func TestCatalogEntriesAreSearchable(t *testing.T) {
 		}
 	}
 }
+
+func TestMixedQueryRespectsChineseCharacters(t *testing.T) {
+	if hasTitle(Search("renwu管里器", 20), "任务管理器") {
+		t.Fatal("matched a homophone instead of the typed characters")
+	}
+}

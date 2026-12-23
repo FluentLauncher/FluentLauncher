@@ -182,7 +182,7 @@ func (i *indexed) tokenScore(t term) int {
 		best = max(best, fieldScore(keyword, token, keywordExact, keywordPrefix, keywordContains))
 	}
 	best = max(best, fieldScore(i.latin, token, latinExact, latinPrefix, latinContains))
-	if t.full != "" {
+	if t.full != "" && phonetic.MatchesHan(token, i.title) {
 		best = max(best, fieldScore(i.keys.Initials, t.initials, initialsExact, initialsPrefix, 0))
 		if len(t.full) > 1 {
 			best = max(best, fieldScore(i.keys.Full, t.full, 6100, 5800, 0))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"unicode"
 
 	"fluentlauncher/internal/core/model"
 	"fluentlauncher/internal/core/phonetic"
@@ -33,7 +34,7 @@ type systemCommandDef struct {
 	Category  func() string
 	Dangerous bool
 	Keywords  []string
-	readings  []phonetic.Keys
+	readings  []commandReading
 }
 
 var systemCommandCatalog = indexSystemCommands([]systemCommandDef{
@@ -130,11 +131,16 @@ var systemCommandCatalog = indexSystemCommands([]systemCommandDef{
 	},
 })
 
+type commandReading struct {
+	keyword string
+	phonetic.Keys
+}
+
 func indexSystemCommands(commands []systemCommandDef) []systemCommandDef {
 	for i := range commands {
 		for _, keyword := range commands[i].Keywords {
 			if phonetic.HasHan(keyword) {
-				commands[i].readings = append(commands[i].readings, phonetic.Read(keyword))
+				commands[i].readings = append(commands[i].readings, commandReading{keyword, phonetic.Read(keyword)})
 			}
 		}
 	}
@@ -191,7 +197,11 @@ func (p PowerCommandsProvider) Search(ctx context.Context, q Query, limit int) (
 		return nil, nil
 	}
 	allowPrefix := len([]rune(lower)) >= 2 || hasNonASCII(lower)
-	full, initials := phonetic.Query(lower)
+	// Keep punctuation significant for system actions (e.g. g/j is not gj).
+	var full, initials string
+	if !strings.ContainsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsSpace(r) }) {
+		full, initials = phonetic.Query(lower)
+	}
 	var out []model.Result
 	for _, cmd := range systemCommandCatalog {
 		title := cmd.Title()
@@ -200,6 +210,9 @@ func (p PowerCommandsProvider) Search(ctx context.Context, q Query, limit int) (
 		// longer word cannot promote an unrelated power command.
 		if score == 0 && len(full) > 1 {
 			for _, keys := range cmd.readings {
+				if !phonetic.MatchesHan(lower, keys.keyword) {
+					continue
+				}
 				if keys.Full == full || keys.Initials == initials {
 					score = 8500
 					break

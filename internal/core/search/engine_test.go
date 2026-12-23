@@ -139,3 +139,18 @@ func TestChineseReadingsAndMixedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestMixedQueryKeepsTypedCharacters(t *testing.T) {
+	engine := NewEngine()
+	engine.ReplaceEntries([]model.Entry{
+		{ID: "chat", Title: "微信"},
+		{ID: "news", Title: "微新"},
+		{ID: "alias", Title: "Chat", Aliases: []string{"微心"}},
+	}, map[string]model.Profile{"alias": {EntryID: "alias", Alias: "微芯"}})
+	for q, want := range map[string]string{"wei信": "chat", "w新": "news", "wei心": "alias", "w芯": "alias"} {
+		results := engine.Search(context.Background(), q, 10)
+		if len(results) != 1 || results[0].Entry.ID != want {
+			t.Errorf("%q: want only %s, got %v", q, want, results)
+		}
+	}
+}

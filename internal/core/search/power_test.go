@@ -101,3 +101,12 @@ func TestEngineQueryAffinityBoostPrefixAndClear(t *testing.T) {
 		t.Fatalf("expected default order after ClearAffinities, got %+v", reset)
 	}
 }
+
+func TestMixedPowerCommandsRespectLiteralCharacters(t *testing.T) {
+	for _, q := range []string{"guan鸡", "chong汽", "g!j", "g/j"} {
+		hits, err := (PowerCommandsProvider{}).Search(context.Background(), ParseQuery(q), 10)
+		if err != nil || len(hits) != 0 {
+			t.Errorf("%q returned %v, %v", q, hits, err)
+		}
+	}
+}

@@ -96,7 +96,7 @@ func (c *catalogCommand) score(terms []searchTerm) int {
 	total := 0
 	for _, term := range terms {
 		best := match(c.title, term.text, 11000)
-		if term.full != "" {
+		if term.full != "" && phonetic.MatchesHan(term.text, c.title) {
 			best = max(best, commandReadingScore(&c.keys, term.full, term.initials))
 			if c.subject != nil && len(term.initials) >= 3 {
 				best = max(best, commandReadingScore(c.subject, term.full, term.initials))

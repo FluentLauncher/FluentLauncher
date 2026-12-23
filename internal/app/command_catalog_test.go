@@ -43,7 +43,7 @@ func TestCommandCatalogLifecycle(t *testing.T) {
 			t.Fatalf("%q: %+v", text, got)
 		}
 	}
-	for _, text := range []string{"q", "in", "go", "app qyjt", "file qyjt", "win qyjt", "tool qyjt", ">clip hello", "实用工具"} {
+	for _, text := range []string{"q", "in", "go", "quyu截徒", "app qyjt", "file qyjt", "win qyjt", "tool qyjt", ">clip hello", "实用工具"} {
 		if got := find(search.ParseQuery(text)); len(got) != 0 {
 			t.Fatalf("unexpected catalog hit for %q: %+v", text, got)
 		}

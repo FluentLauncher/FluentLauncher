@@ -4,6 +4,7 @@ package phonetic
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	gopinyin "github.com/mozillazg/go-pinyin"
 	"golang.org/x/text/unicode/norm"
@@ -117,6 +118,22 @@ func Query(token string) (full, initials string) {
 	}
 	keys := Read(token)
 	return keys.Full, keys.Initials
+}
+
+// MatchesHan keeps the characters already committed by the IME literal.
+// Check only phonetic hits, in the same field that provided the reading.
+func MatchesHan(token, field string) bool {
+	for _, r := range token {
+		if !IsHan(r) {
+			continue
+		}
+		i := strings.IndexRune(field, r)
+		if i < 0 {
+			return false
+		}
+		field = field[i+utf8.RuneLen(r):]
+	}
+	return true
 }
 
 // HasHan reports whether text contains a Han character.

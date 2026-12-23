@@ -282,16 +282,20 @@ type aliasKey struct {
 func (a *aliasKey) score(term *searchTerm) int {
 	best := match(a.text, term.text, 12000)
 	if a.keys.Full != "" && best < 8500 {
-		best = max(best, phoneticScore(a.keys.Full, a.keys.Initials, term))
+		best = max(best, phoneticScore(a.text, a.keys.Full, a.keys.Initials, term))
 	}
 	return best
 }
 
-func phoneticScore(full, initials string, term *searchTerm) int {
+func phoneticScore(field, full, initials string, term *searchTerm) int {
 	if term.full == "" {
 		return 0
 	}
-	return max(match(full, term.full, 8500), match(initials, term.initials, 8000))
+	score := max(match(full, term.full, 8500), match(initials, term.initials, 8000))
+	if score > 0 && !phonetic.MatchesHan(term.text, field) {
+		return 0
+	}
+	return score
 }
 
 func prepareAliases(entry model.Entry, profile model.Profile) []aliasKey {
@@ -335,7 +339,7 @@ func scoreEntry(entry *indexedEntry, rule *personalRule, terms []searchTerm) int
 			}
 		}
 		if best < 8500 && term.full != "" && entry.pinyin != entry.title {
-			best = max(best, phoneticScore(entry.pinyin, entry.initials, term))
+			best = max(best, phoneticScore(entry.title, entry.pinyin, entry.initials, term))
 		}
 		if best < 8000 && len(entry.acronym) > 1 && entry.acronym != entry.title && entry.acronym != entry.initials {
 			best = max(best, match(entry.acronym, token, 8000))

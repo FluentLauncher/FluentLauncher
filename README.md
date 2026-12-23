@@ -46,9 +46,10 @@ FluentLauncher is a lightweight, single-file native launcher designed to feel ri
 ## Quick Start
 
 1. Download `FluentLauncher.exe` from the [Latest Release](https://github.com/FluentLauncher/FluentLauncher/releases/latest).
-2. Place it in any folder you like and run it — no installer or runtime required.
-3. Press your global shortcut (configurable in **Settings → Shortcuts**) to summon the search bar.
-4. Open **Settings → Plugin Marketplace** to install official plugins on demand.
+2. Keep the filename `FluentLauncher.exe` and run it directly. For in-place updates, choose a writable folder whose parent is also writable.
+3. Press `Alt+Space` to open search. Try `=12*8` and press `Enter` to copy the result. If the shortcut is taken, choose **Show Search** from the tray to see the fallback key or change it in **Settings → Keyboard shortcuts**.
+4. Type `tool` to see enabled tools. Install plugins in **Settings → Plugin marketplace**. For example, enable **Screenshot & Pin** and type `screenshot` to see its actions.
+5. Go to **Settings → Other → Software updates**, choose **Stable** or **Preview / Nightly**, and click **Check for updates**. When a new version is available, click **Update and restart**.
 
 ### Essential Shortcuts
 

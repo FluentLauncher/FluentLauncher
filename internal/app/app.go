@@ -296,6 +296,17 @@ func (a *App) ready() {
 	a.everything = everything.NewProvider(func() settings.FileIndexOptions { return a.currentSettings().Files }, func() {
 		a.publishUpdate(func() {})
 	})
+	a.everything.Rules = func(query string) map[string]search.FileRule {
+		a.profilesMu.Lock()
+		var files []model.Profile
+		for _, profile := range a.profiles {
+			if strings.HasPrefix(profile.EntryID, "file:") {
+				files = append(files, profile)
+			}
+		}
+		a.profilesMu.Unlock()
+		return a.fileEngine.FileRules(query, files)
+	}
 	a.pluginRepo = plugin.NewRepository(filepath.Join(a.dataDir, "plugins"))
 	a.plugins = plugin.NewManager()
 	a.pluginData = hostservices.NewStore(a.dataDir)

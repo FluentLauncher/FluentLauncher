@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +55,7 @@ var (
 // Provider is the optional Everything file-name source.
 type Provider struct {
 	Options    func() settings.FileIndexOptions
+	Rules      func(string) map[string]search.FileRule
 	connection *connection
 	querySlot  chan struct{}
 	runQuery   func(context.Context, string, int) ([]model.Result, error)
@@ -140,7 +142,12 @@ func (p *Provider) search(ctx context.Context, text string, limit int, options s
 		// Connection probe: one minimal query is enough.
 		results, err = p.runQuery(queryCtx, text, limit)
 	} else if results, err = p.collect(queryCtx, text, options.EverythingExcludes); err == nil {
-		results = rankResults(results, text, limit)
+		var rules map[string]search.FileRule
+		if p.Rules != nil {
+			rules = p.Rules(text)
+		}
+		results = p.recallFiles(queryCtx, results, rules, options.EverythingExcludes, limit)
+		results = rankResults(results, text, limit, rules)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -168,6 +175,42 @@ func (p *Provider) collect(ctx context.Context, text string, excludes []string) 
 		return nil, err
 	}
 	return append(all, results...), nil
+}
+
+// Ask the same index for explicit aliases and learned shorthand. Validate
+// exact IDs so a path prefix cannot introduce unrelated or excluded files.
+func (p *Provider) recallFiles(ctx context.Context, results []model.Result, rules map[string]search.FileRule, excludes []string, limit int) []model.Result {
+	var ids []string
+	for id, rule := range rules {
+		path, ok := strings.CutPrefix(id, "file:")
+		if ok && rule.Recall && !rule.Hidden && filepath.IsAbs(path) && !strings.ContainsRune(path, '"') {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return results
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		if diff := rules[b].Bonus - rules[a].Bonus; diff != 0 {
+			return diff
+		}
+		return strings.Compare(a, b)
+	})
+	var paths []string
+	for _, id := range ids[:min(limit, len(ids))] {
+		paths = append(paths, fmt.Sprintf("\"%s\"", strings.TrimPrefix(id, "file:")))
+	}
+	text := "<" + strings.Join(paths, "|") + ">"
+	extra, err := p.runQuery(ctx, queryText(text, excludes), candidateLimit)
+	if err != nil {
+		return results
+	}
+	for _, result := range extra {
+		if rules[strings.ToLower(result.Entry.ID)].Recall {
+			results = append(results, result)
+		}
+	}
+	return results
 }
 
 type wndClass struct {

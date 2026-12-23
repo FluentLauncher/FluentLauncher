@@ -86,9 +86,9 @@ func programPath(path string) (string, bool) {
 	return path, true
 }
 
-// startDetached starts program under the shell's process, with arguments and
+// StartDetached starts program under the shell's process, with arguments and
 // a working directory of its own; an empty directory is the program's.
-func startDetached(program, arguments, directory string) error {
+func StartDetached(program, arguments, directory string, hidden bool) error {
 	if directory == "" {
 		directory = filepath.Dir(program)
 	}
@@ -123,6 +123,9 @@ func startDetached(program, arguments, directory string) error {
 		Flags:      windows.STARTF_USESHOWWINDOW,
 		ShowWindow: windows.SW_SHOWNORMAL,
 	}}
+	if hidden {
+		startup.ShowWindow = windows.SW_HIDE
+	}
 	flags := uint32(0)
 	if attributes != nil {
 		startup.ProcThreadAttributeList = attributes.List()

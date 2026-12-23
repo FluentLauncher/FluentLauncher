@@ -85,7 +85,7 @@ func Launch(ctx context.Context, entry model.Entry, action model.EntryAction) mo
 	// desktop starts it, instead of as a child of the launcher.
 	if !runAs {
 		if program, arguments, directory, ok := directProgram(entry); ok {
-			err := startDetached(program, arguments, directory)
+			err := StartDetached(program, arguments, directory, false)
 			if err == nil {
 				return model.Outcome{Succeeded: true}
 			}

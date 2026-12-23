@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/search"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 	// separately because a broad query can push them past the first page.
 	prefixLimit    = 300
 	candidateLimit = 200
-	// Ranked scores stay in 100–800, below every local match band (the
+	// Base scores stay in 100–800, below every local match band (the
 	// weakest local hit, a subtitle match, scores 1000), so applications,
 	// system entries and the local index always come first.
 	exactScore  = 600
@@ -90,7 +91,7 @@ func prefixQuery(text string) (string, bool) {
 
 // rankResults removes duplicate paths, scores each result by how its name
 // matches the query and returns the best limit results.
-func rankResults(results []model.Result, text string, limit int) []model.Result {
+func rankResults(results []model.Result, text string, limit int, rules map[string]search.FileRule) []model.Result {
 	tokens := queryTokens(text)
 	seen := make(map[string]bool, len(results))
 	type rankedItem struct {
@@ -99,13 +100,17 @@ func rankResults(results []model.Result, text string, limit int) []model.Result 
 	}
 	ranked := make([]rankedItem, 0, len(results))
 	for _, result := range results {
+		rule := rules[strings.ToLower(result.Entry.ID)]
+		if rule.Hidden {
+			continue
+		}
 		key := strings.ToLower(result.Entry.LaunchTarget)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
 		lowerName := strings.ToLower(result.Entry.Title)
-		result.Score = fileScoreLower(result.Entry, lowerName, tokens)
+		result.Score = fileScoreLower(result.Entry, lowerName, tokens) + rule.Bonus
 		ranked = append(ranked, rankedItem{result: result, lowerTitle: lowerName})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {

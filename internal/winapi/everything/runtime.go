@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+
 	"time"
 	"unsafe"
 
@@ -336,17 +336,12 @@ func (p *Provider) FixAdmin(ctx context.Context, options settings.FileIndexOptio
 }
 
 func launchEverything(path string, show bool) error {
-	args := []string{"-startup"}
-	if show {
-		args = nil
+	args := ""
+	if !show {
+		args = "-startup"
 	}
-	command := exec.Command(path, args...)
-	command.Dir = filepath.Dir(path)
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: !show}
-	if err := command.Start(); err != nil {
+	if err := apps.StartDetached(path, args, filepath.Dir(path), !show); err != nil {
 		return fmt.Errorf("%s: %w", locales.EverythingStartFailed(), err)
 	}
-	// Reap the process when it eventually exits, without owning its lifetime.
-	go func() { _ = command.Wait() }()
 	return nil
 }

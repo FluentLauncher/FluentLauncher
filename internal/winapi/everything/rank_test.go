@@ -37,7 +37,7 @@ func TestRankResultsPrefersNameMatchesAndLaunchables(t *testing.T) {
 		fileResult(`D:\Program Files (x86)\WinSCP\WinSCP.exe`, false),
 		fileResult(`D:\Program Files (x86)\WinSCP\WinSCP.exe`, false), // from both queries
 	}
-	ranked := rankResults(results, "winscp", 4)
+	ranked := rankResults(results, "winscp", 4, nil)
 	want := []string{"WinSCP.exe", "WinSCP", "WinSCP.ar", "WINSCP.EXE-F57ABB25.pf"}
 	if len(ranked) != len(want) {
 		t.Fatalf("ranked = %+v", ranked)
@@ -54,7 +54,7 @@ func TestRankResultsPrefersNameMatchesAndLaunchables(t *testing.T) {
 func TestRankedScoresStayBelowLocalMatches(t *testing.T) {
 	best := fileResult(`C:\a.exe`, false)
 	worst := fileResult(`C:\1\2\3\4\5\6\7\8\9\10\11\12\x.txt`, false)
-	ranked := rankResults([]model.Result{best, worst}, "a", 10)
+	ranked := rankResults([]model.Result{best, worst}, "a", 10, nil)
 	if ranked[0].Score >= 1000 || ranked[len(ranked)-1].Score <= 0 {
 		t.Fatalf("scores escaped their band: %+v", ranked)
 	}
@@ -179,5 +179,33 @@ func TestFailedAutoStartIsNotRepeated(t *testing.T) {
 	_ = c.ensure(context.Background(), options, false)
 	if launches.Load() != 2 {
 		t.Fatal("changed program path did not re-arm automatic start")
+	}
+}
+
+func TestFileRulesAppliedBeforeLimitAndRecall(t *testing.T) {
+	options := settings.DefaultFileIndexOptions()
+	options.EnableEverything = true
+	options.EverythingExcludes = []string{"private"}
+	p := NewProvider(func() settings.FileIndexOptions { return options }, nil)
+	p.connection.running = func() bool { return true }
+	hidden := fileResult("C:/demo.exe", false)
+	pinned := fileResult("C:/x-demo.txt", false)
+	alias := fileResult("C:/example.txt", false)
+	engine := search.NewEngine()
+	p.Rules = func(text string) map[string]search.FileRule {
+		return engine.FileRules(text, []model.Profile{{EntryID: strings.ToLower(hidden.Entry.ID), Hidden: true}, {EntryID: pinned.Entry.ID, Pinned: true}, {EntryID: alias.Entry.ID, Alias: "demo"}})
+	}
+	p.runQuery = func(_ context.Context, q string, _ int) ([]model.Result, error) {
+		if strings.HasPrefix(q, "<") {
+			if !strings.Contains(q, "example.txt") || !strings.Contains(q, "!\"private\"") {
+				t.Fatal(q)
+			}
+			return []model.Result{alias, fileResult("C:/unrelated.txt", false)}, nil
+		}
+		return []model.Result{hidden, fileResult("C:/demo.txt", false), pinned}, nil
+	}
+	results, err := p.Search(context.Background(), search.Query{Text: "demo"}, 2)
+	if err != nil || len(results) != 2 || results[0].Entry.ID != alias.Entry.ID || results[1].Entry.ID != pinned.Entry.ID {
+		t.Fatal(results, err)
 	}
 }

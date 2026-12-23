@@ -332,14 +332,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 			if rule.profile.Hidden {
 				continue
 			}
-			if rule.profile.Pinned {
-				if len(tokens) == 0 {
-					score += 5000
-				} else {
-					score += pinnedBonus
-				}
-			}
-			score += PersonalBonus(rule.profile, now)
+			score += ProfileBonus(rule.profile, now, len(tokens) == 0)
 		}
 		score += affinity
 		result := candidate{entry: entry, score: score}
@@ -504,6 +497,17 @@ func subsequence(text, token string) bool {
 		rest = rest[i+utf8.RuneLen(r):]
 	}
 	return true
+}
+
+func ProfileBonus(profile model.Profile, now time.Time, empty bool) int {
+	bonus := PersonalBonus(profile, now)
+	if profile.Pinned {
+		if empty {
+			return bonus + 5000
+		}
+		bonus += pinnedBonus
+	}
+	return bonus
 }
 
 // PersonalBonus favors recent use within a match band; its maximum is below

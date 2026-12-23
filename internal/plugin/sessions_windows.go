@@ -5,6 +5,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"fluentlauncher/internal/plugin/protocol"
@@ -19,22 +20,10 @@ func (m *Manager) Restart(id string) {
 	item := m.detachLocked(id)
 	delete(m.paused, id)
 	delete(m.history, id)
-	var bgReg *protocol.Registration
-	if !m.disposed && containsFold(m.options.EnabledIDs, id) {
-		for _, reg := range m.installed {
-			if reg.Manifest.ID == id && reg.Manifest.BackgroundStartup {
-				r := reg
-				bgReg = &r
-				break
-			}
-		}
-	}
 	m.mu.Unlock()
 	// No history: a restart is a clean slate, including the page's numbers.
 	m.closeSession(item, false)
-	if bgReg != nil {
-		go m.startBackground(*bgReg)
-	}
+	go m.startBackground(id)
 	m.commandsChanged()
 }
 
@@ -125,24 +114,25 @@ func (m *Manager) ReplacePackage(id string, apply func() ([]protocol.Registratio
 	m.closeSession(item, true)
 	installed, err := apply()
 	m.mu.Lock()
-	var restart *protocol.Registration
 	if err == nil {
-		m.installed = installed
-		delete(m.paused, id)
-		if !m.disposed && containsFold(m.options.EnabledIDs, id) {
-			for i := range installed {
-				if installed[i].Manifest.ID == id && installed[i].Manifest.BackgroundStartup {
-					reg := installed[i]
-					restart = &reg
-					break
-				}
+		// The repository snapshot can already be stale for other concurrent
+		// upgrades. Publish only the registration owned by this operation.
+		m.installed = slices.DeleteFunc(m.installed, func(reg protocol.Registration) bool { return reg.Manifest.ID == id })
+		for _, reg := range installed {
+			if reg.Manifest.ID == id {
+				m.installed = append(m.installed, reg)
+				break
 			}
 		}
+		delete(m.paused, id)
+		delete(m.history, id)
 	}
 	delete(m.replacing, id)
 	m.mu.Unlock()
-	if restart != nil {
-		go m.startBackground(*restart)
+	// A failed upgrade restores the old registration. A running background
+	// plugin needs to resume without waiting for the next search.
+	if err == nil || item.session != nil {
+		go m.startBackground(id)
 	}
 	m.commandsChanged()
 	return err
@@ -163,7 +153,7 @@ func (m *Manager) Dispose() {
 
 func (m *Manager) scheduleIdleLocked(id string, session *session) {
 	session.idleEpoch++
-	if session.busy != 0 || len(session.activeViews) > 0 || m.disposed {
+	if session.busy != 0 || len(session.activeViews) > 0 || m.disposed || m.sessions[id] != session {
 		return
 	}
 	seconds := m.options.IdleSeconds
@@ -256,10 +246,6 @@ func (m *Manager) closeSession(item detached, record bool) {
 }
 
 func (m *Manager) has(id string) bool {
-	for _, registration := range m.installed {
-		if registration.Manifest.ID == id {
-			return true
-		}
-	}
-	return false
+	_, ok := m.registrationLocked(id)
+	return ok
 }

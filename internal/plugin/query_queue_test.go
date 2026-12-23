@@ -176,3 +176,80 @@ func TestClientDrainsCanceledActiveQueryBeforeLatest(t *testing.T) {
 		t.Fatal("cancellation restarted process instead of draining reply")
 	}
 }
+
+func TestQueuedQueryRechecksCurrentOptions(t *testing.T) {
+	for _, scenario := range []string{"disabled", "global off", "keyword changed"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, r, old := commandManager(t, "vendor.commands.queue")
+			old.GlobalQueryIDs = []string{r.Manifest.ID}
+			m.Configure([]protocol.Registration{r}, old)
+			next := old
+			registration := r
+			keyword := "echo"
+			switch scenario {
+			case "disabled":
+				next.EnabledIDs = nil
+			case "global off":
+				next.GlobalQueryIDs = nil
+				keyword = ""
+			case "keyword changed":
+				registration.Manifest.Keywords = []string{"new"}
+			}
+			m.Configure([]protocol.Registration{registration}, next)
+			got := m.searchOne(context.Background(), r.Manifest.ID, "queued", keyword, 10, 2)
+			if len(got) > 0 || m.Statuses()[0].Running {
+				t.Fatal("obsolete route started a plugin")
+			}
+		})
+	}
+}
+
+func TestPluginKeywordArguments(t *testing.T) {
+	m, r, opts := commandManager(t, "vendor.commands.keywords")
+	r.Manifest.Keywords = []string{"fy", "json"}
+	m.Configure([]protocol.Registration{r}, opts)
+	for text, want := range map[string]string{"fy hello world": "hello world", "JSON\t{  \"a\": 1 }": "{  \"a\": 1 }"} {
+		if !m.HasKeywordPrefix(text) {
+			t.Errorf("missed %q", text)
+			continue
+		}
+		got, err := m.Search(context.Background(), search.Query{Scope: search.ScopePlugins, Text: text}, 10)
+		if err != nil || len(got) != 1 || got[0].Entry.Title != want {
+			t.Errorf("%q: %v %v", text, got, err)
+		}
+	}
+	if m.HasKeywordPrefix("jsonify") {
+		t.Fatal("partial keyword took control")
+	}
+}
+
+func TestInFlightGlobalQueryCannotReturnAfterOptOut(t *testing.T) {
+	m, r, opts := commandManager(t, "vendor.commands.queue")
+	opts.GlobalQueryIDs = []string{r.Manifest.ID}
+	m.Configure([]protocol.Registration{r}, opts)
+	done := make(chan int, 1)
+	go func() {
+		results, _ := m.Search(context.Background(), search.Query{Text: "slow", Scope: search.ScopeAll}, 10)
+		done <- len(results)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		data, _ := os.ReadFile(filepath.Join(r.Directory, "queries.txt"))
+		if strings.Contains(string(data), "slow") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("query never reached plugin")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	opts.GlobalQueryIDs = nil
+	m.Configure([]protocol.Registration{r}, opts)
+	if n := <-done; n != 0 {
+		t.Fatalf("received %d stale results", n)
+	}
+	hits, err := m.Search(context.Background(), search.Query{Text: "echo next", Scope: search.ScopePlugins}, 10)
+	if err != nil || len(hits) != 1 || hits[0].Entry.Title != "next" {
+		t.Fatal("explicit keyword failed after opt out", hits, err)
+	}
+}

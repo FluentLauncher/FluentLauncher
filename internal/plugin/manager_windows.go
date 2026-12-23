@@ -139,7 +139,7 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 			delete(m.history, id)
 		}
 	}
-	var autoStart []protocol.Registration
+	var autoStart []string
 	if !m.disposed {
 		for _, registration := range m.installed {
 			id := registration.Manifest.ID
@@ -148,7 +148,7 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 				!m.paused[id] &&
 				!m.replacing[id] &&
 				m.sessions[id] == nil {
-				autoStart = append(autoStart, registration)
+				autoStart = append(autoStart, id)
 			}
 		}
 	}
@@ -156,14 +156,13 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 	for _, item := range closing {
 		go m.closeSession(item, true)
 	}
-	for _, registration := range autoStart {
-		go m.startBackground(registration)
+	for _, id := range autoStart {
+		go m.startBackground(id)
 	}
 	m.commandsChanged()
 }
 
-func (m *Manager) startBackground(registration protocol.Registration) {
-	id := registration.Manifest.ID
+func (m *Manager) startBackground(id string) {
 	m.mu.Lock()
 	if m.disposed || m.replacing[id] || m.paused[id] || !containsFold(m.options.EnabledIDs, id) {
 		m.mu.Unlock()
@@ -173,14 +172,8 @@ func (m *Manager) startBackground(registration protocol.Registration) {
 		m.mu.Unlock()
 		return
 	}
-	current := false
-	for _, installed := range m.installed {
-		if installed.Manifest.ID == id && installed.Manifest.BackgroundStartup {
-			registration, current = installed, true
-			break
-		}
-	}
-	if !current {
+	registration, ok := m.registrationLocked(id)
+	if !ok || !registration.Manifest.BackgroundStartup {
 		m.mu.Unlock()
 		return
 	}
@@ -235,19 +228,26 @@ func (m *Manager) HasKeywordPrefix(text string) bool {
 		if !containsFold(m.options.EnabledIDs, registration.Manifest.ID) {
 			continue
 		}
-		for _, keyword := range registration.Manifest.Keywords {
-			if keyword == "" {
-				continue
-			}
-			if strings.EqualFold(trimmed, keyword) {
-				return true
-			}
-			if len(trimmed) > len(keyword) && strings.EqualFold(trimmed[:len(keyword)], keyword) && trimmed[len(keyword)] == ' ' {
-				return true
-			}
+		if keyword, _ := matchKeyword(trimmed, registration.Manifest.Keywords); keyword != "" {
+			return true
 		}
 	}
 	return false
+}
+
+// Use the same boundary for routing and delivery. Only trim the edges of the
+// argument so tabs and spaces inside JSON or translated text survive.
+func matchKeyword(text string, keywords []string) (string, string) {
+	for _, word := range keywords {
+		if word == "" || len(text) < len(word) || !strings.EqualFold(text[:len(word)], word) {
+			continue
+		}
+		rest := text[len(word):]
+		if rest == "" || rest[0] == ' ' || rest[0] == '\t' {
+			return word, strings.TrimSpace(rest)
+		}
+	}
+	return "", ""
 }
 
 func (m *Manager) Search(ctx context.Context, q search.Query, limit int) ([]model.Result, error) {
@@ -261,19 +261,21 @@ func (m *Manager) Search(ctx context.Context, q search.Query, limit int) ([]mode
 	m.version = version
 	m.mu.Unlock()
 
-	type route struct {
-		registration protocol.Registration
-		text         string
-		keyword      string
-	}
-	routes := make([]route, 0)
+	type route struct{ id, text, keyword string }
+	var routes []route
 	for _, registration := range installed {
-		if !containsFold(options.EnabledIDs, registration.Manifest.ID) {
+		id := registration.Manifest.ID
+		if !containsFold(options.EnabledIDs, id) {
 			continue
 		}
-		if text, keyword, ok := m.route(registration, q, options); ok {
-			routes = append(routes, route{registration, text, keyword})
+		keyword, text := matchKeyword(strings.TrimSpace(q.Text), registration.Manifest.Keywords)
+		if keyword == "" {
+			if q.Scope != search.ScopeAll || !containsFold(options.GlobalQueryIDs, id) {
+				continue
+			}
+			text = q.Text
 		}
+		routes = append(routes, route{id, text, keyword})
 	}
 	results := make([]model.Result, 0)
 	var mu sync.Mutex
@@ -291,7 +293,7 @@ func (m *Manager) Search(ctx context.Context, q search.Query, limit int) ([]mode
 				case <-timer.C:
 				}
 			}
-			batch := m.searchOne(ctx, item.registration, item.text, item.keyword, min(limit, options.MaxResults), version, options)
+			batch := m.searchOne(ctx, item.id, item.text, item.keyword, limit, version)
 			mu.Lock()
 			results = append(results, batch...)
 			mu.Unlock()
@@ -305,45 +307,31 @@ func (m *Manager) Search(ctx context.Context, q search.Query, limit int) ([]mode
 	return results, nil
 }
 
-func (m *Manager) route(registration protocol.Registration, q search.Query, options settings.PluginOptions) (string, string, bool) {
-	for _, keyword := range registration.Manifest.Keywords {
-		if strings.EqualFold(q.Text, keyword) {
-			return "", keyword, true
-		}
-		if len(q.Text) > len(keyword) && strings.EqualFold(q.Text[:len(keyword)], keyword) && q.Text[len(keyword)] == ' ' {
-			return strings.TrimSpace(q.Text[len(keyword)+1:]), keyword, true
-		}
+// A debounced request can outlive a configuration change or package swap.
+// Only the currently enabled route may start a process or receive text.
+func (m *Manager) queryTargetLocked(id, keyword string) (protocol.Registration, bool) {
+	if m.disposed || m.replacing[id] || !containsFold(m.options.EnabledIDs, id) {
+		return protocol.Registration{}, false
 	}
-	if q.Scope == search.ScopeAll && containsFold(options.GlobalQueryIDs, registration.Manifest.ID) {
-		return q.Text, "", true
+	reg, ok := m.registrationLocked(id)
+	if !ok {
+		return protocol.Registration{}, false
 	}
-	return "", "", false
+	if keyword == "" {
+		return reg, containsFold(m.options.GlobalQueryIDs, id)
+	}
+	return reg, containsFold(reg.Manifest.Keywords, keyword)
 }
 
-func (m *Manager) searchOne(ctx context.Context, registration protocol.Registration, text, keyword string,
-	limit int, version int64, options settings.PluginOptions) []model.Result {
-	if ctx.Err() != nil {
-		return nil
-	}
-	id := registration.Manifest.ID
+func (m *Manager) searchOne(ctx context.Context, id, text, keyword string, limit int, version int64) []model.Result {
 	m.mu.Lock()
-	if m.disposed || m.replacing[id] {
+	registration, ok := m.queryTargetLocked(id, keyword)
+	if !ok || ctx.Err() != nil {
 		m.mu.Unlock()
 		return nil
 	}
-	// A routed query may have been queued just before replacement. Use the
-	// current manifest/path after the replacement unblocks, not that snapshot.
-	current := false
-	for _, installed := range m.installed {
-		if installed.Manifest.ID == id {
-			registration, current = installed, true
-			break
-		}
-	}
-	if !current {
-		m.mu.Unlock()
-		return nil
-	}
+	options := m.options
+	limit = min(limit, options.MaxResults)
 	if m.paused[id] {
 		m.mu.Unlock()
 		return []model.Result{errorResult(id, registration.Manifest.Name, locales.PluginPausedByFailures())}
@@ -388,15 +376,17 @@ func (m *Manager) searchOne(ctx context.Context, registration protocol.Registrat
 	}
 
 	m.mu.Lock()
+	sess.busy--
+	if m.sessions[id] != sess {
+		m.mu.Unlock()
+		return nil
+	}
+	if _, active := m.queryTargetLocked(id, keyword); !active || ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		m.scheduleIdleLocked(id, sess)
+		m.mu.Unlock()
+		return nil
+	}
 	if err != nil {
-		sess.busy--
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-			// A search replaced by the next keystroke is not a plugin failure:
-			// counting it would pause a plugin the user is merely typing at.
-			m.scheduleIdleLocked(id, sess)
-			m.mu.Unlock()
-			return nil
-		}
 		sess.failures++
 		failures := sess.failures
 		paused := failures >= maxConsecutiveFailures
@@ -461,7 +451,6 @@ func (m *Manager) searchOne(ctx context.Context, registration protocol.Registrat
 		sess.dropNote = dropNote
 		slog.Warn("plugin_results_dropped", "plugin_id", id, "count", dropped)
 	}
-	sess.busy--
 	m.scheduleIdleLocked(id, sess)
 	m.mu.Unlock()
 	return results
@@ -514,16 +503,11 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginID, commandID string
 		m.mu.Unlock()
 		return errors.New(locales.PluginPausedByFailures())
 	}
-	var registration protocol.Registration
+	registration, _ := m.registrationLocked(pluginID)
 	found := false
-	for _, installed := range m.installed {
-		if installed.Manifest.ID == pluginID {
-			registration = installed
-			for _, command := range installed.Manifest.Commands {
-				if command.ID == commandID && command.Activation == "invoke" {
-					found = true
-				}
-			}
+	for _, command := range registration.Manifest.Commands {
+		if command.ID == commandID && command.Activation == "invoke" {
+			found = true
 			break
 		}
 	}
@@ -568,6 +552,10 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginID, commandID string
 	m.mu.Lock()
 	delete(m.commandActive, key)
 	sess.busy--
+	if m.sessions[pluginID] != sess {
+		m.mu.Unlock()
+		return err
+	}
 	if err != nil && ctx.Err() == nil {
 		sess.failures++
 		if sess.failures >= maxConsecutiveFailures {
@@ -644,6 +632,10 @@ func (m *Manager) CloseView(ctx context.Context, pluginID, sessionID string) {
 func (m *Manager) Registration(pluginID string) (protocol.Registration, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.registrationLocked(pluginID)
+}
+
+func (m *Manager) registrationLocked(pluginID string) (protocol.Registration, bool) {
 	for _, r := range m.installed {
 		if r.Manifest.ID == pluginID {
 			return r, true
@@ -661,15 +653,7 @@ func (m *Manager) acquireViewSession(pluginID string, allowStart bool) (*session
 	if !containsFold(m.options.EnabledIDs, pluginID) {
 		return nil, 0, errors.New(locales.PluginDisabledExecute(pluginID))
 	}
-	var registration protocol.Registration
-	found := false
-	for _, installed := range m.installed {
-		if installed.Manifest.ID == pluginID {
-			registration = installed
-			found = true
-			break
-		}
-	}
+	registration, found := m.registrationLocked(pluginID)
 	if !found {
 		return nil, 0, fmt.Errorf("unknown plugin: %s", pluginID)
 	}

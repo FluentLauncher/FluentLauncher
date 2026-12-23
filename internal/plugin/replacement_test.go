@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"fluentlauncher/internal/core/search"
 	"fluentlauncher/internal/plugin/protocol"
@@ -66,8 +67,45 @@ func TestReplacementBlocksQueriesAndFailureKeepsOldPackage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	results := m.searchOne(context.Background(), stale, "queued", "echo", 10, 2, echoOptions())
+	results := m.searchOne(context.Background(), stale.Manifest.ID, "queued", "echo", 10, 2)
 	if len(results) != 1 || results[0].Entry.Title != "queued" {
 		t.Fatal("queued query used the old executable path", results)
+	}
+}
+
+func TestFailedUpgradeRecoversBackgroundPlugin(t *testing.T) {
+	m, r, opts := commandManager(t, "vendor.commands.background")
+	r.Manifest.BackgroundStartup = true
+	m.Configure([]protocol.Registration{r}, opts)
+	waitForRunning(t, m, true, 5*time.Second)
+	failure := errors.New("replace failed")
+	err := m.ReplacePackage(r.Manifest.ID, func() ([]protocol.Registration, error) { return nil, failure })
+	if !errors.Is(err, failure) {
+		t.Fatal("original error was lost", err)
+	}
+	waitForRunning(t, m, true, 4*time.Second)
+}
+
+func TestOverlappingPackageSnapshotsPreserveBothUpdates(t *testing.T) {
+	m := NewManager()
+	defer m.Dispose()
+	plugin := func(id, version string) protocol.Registration {
+		return protocol.Registration{Manifest: protocol.Manifest{ID: id, Version: version}}
+	}
+	a, b := plugin("a", "1.0"), plugin("b", "1.0")
+	m.Configure([]protocol.Registration{a, b}, echoOptions())
+	a2, b2 := plugin("a", "2.0"), plugin("b", "2.0")
+	err := m.ReplacePackage("a", func() ([]protocol.Registration, error) {
+		// A read the package list, then B completed before A published it.
+		err := m.ReplacePackage("b", func() ([]protocol.Registration, error) { return []protocol.Registration{a2, b2}, nil })
+		return []protocol.Registration{a2, b}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if got, ok := m.Registration(id); !ok || got.Manifest.Version != "2.0" {
+			t.Errorf("%s reverted to %s", id, got.Manifest.Version)
+		}
 	}
 }

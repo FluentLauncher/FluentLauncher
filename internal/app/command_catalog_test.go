@@ -82,6 +82,32 @@ func TestCommandCatalogLifecycle(t *testing.T) {
 	if a.query != "jtb" || len(find(search.ParseQuery("qyjt"))) != 0 {
 		t.Fatal("stale command after disable")
 	}
+	a.plugins.Configure(registrations, a.settings.Plugins)
+	if hits := find(search.ParseQuery("qyjt")); len(hits) != 1 {
+		t.Fatalf("command not restored after enable: %v", hits)
+	}
+	replacement := manifest
+	replacement.Commands = []protocol.Command{{ID: "clip", Title: "打开剪贴板历史", Scope: shortcuts.Search, Activation: "showQuery", Query: "clip new"}}
+	err := a.plugins.ReplacePackage(id, func() ([]protocol.Registration, error) {
+		if len(find(search.ParseQuery("jtb"))) != 0 {
+			t.Fatal("replacing plugin was searchable")
+		}
+		return []protocol.Registration{{Manifest: replacement}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.resultsReady = true
+	a.executeSelected(model.Open)
+	if a.query != "jtb" {
+		t.Fatal("old selection invoked a changed command")
+	}
+	a.results = find(search.ParseQuery("jtb"))
+	a.resultsReady = true
+	a.executeSelected(model.Open)
+	if a.query != "clip new" || len(find(search.ParseQuery("qyjt"))) != 0 {
+		t.Fatal("replacement commands not reflected in catalog")
+	}
 }
 
 func TestSearchCommandInvokesColdPlugin(t *testing.T) {

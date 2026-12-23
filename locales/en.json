@@ -430,6 +430,8 @@
   "settingsPlacementHint": "The screen the panel appears on",
   "settingsMaxResults": "Maximum results",
   "settingsMaxResultsHint": "The most entries shown per search",
+  "settingsLearnQueries": "Learn from searches",
+  "settingsLearnQueriesHint": "Store search terms and opened items locally for ranking. Turn off to pause recording and use. Reset existing data in Other.",
   "settingsShowRecent": "Show recent items on an empty search",
   "settingsShowRecentHint": "Lists recently used entries when no keyword is typed",
   "settingsKeepLastQuery": "Keep the last input when reopened",

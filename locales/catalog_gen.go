@@ -6230,6 +6230,34 @@ func (msgs Messages) SettingsMaxResultsHint() string {
 	return Catalog.Format(msgs.locale, "settingsMaxResultsHint", nil)
 }
 
+// SettingsLearnQueries says "学习搜索习惯"
+// in the language the app shows.
+//
+// General page: local search learning preference.
+func SettingsLearnQueries() string { return In(i18n.Locale()).SettingsLearnQueries() }
+
+// SettingsLearnQueries says "学习搜索习惯"
+// in the language of msgs.
+//
+// General page: local search learning preference.
+func (msgs Messages) SettingsLearnQueries() string {
+	return Catalog.Format(msgs.locale, "settingsLearnQueries", nil)
+}
+
+// SettingsLearnQueriesHint says "…"
+// in the language the app shows.
+//
+// General page: local search learning preference.
+func SettingsLearnQueriesHint() string { return In(i18n.Locale()).SettingsLearnQueriesHint() }
+
+// SettingsLearnQueriesHint says "…"
+// in the language of msgs.
+//
+// General page: local search learning preference.
+func (msgs Messages) SettingsLearnQueriesHint() string {
+	return Catalog.Format(msgs.locale, "settingsLearnQueriesHint", nil)
+}
+
 // SettingsShowRecent says "空搜索时显示最近打开"
 // in the language the app shows.
 //

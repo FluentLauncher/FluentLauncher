@@ -202,15 +202,26 @@ func (d *DB) LoadProfiles(ctx context.Context) (map[string]model.Profile, error)
 }
 
 func (d *DB) SaveProfile(ctx context.Context, profile model.Profile) error {
+	return d.SaveUsage(ctx, profile, "")
+}
+
+// SaveUsage commits the profile and its optional learned association together.
+func (d *DB) SaveUsage(ctx context.Context, profile model.Profile, query string) error {
 	var used any
 	if profile.LastUsedAt != nil {
 		used = profile.LastUsedAt.Format(time.RFC3339Nano)
 	}
-	_, err := d.db.Execute(ctx, `INSERT INTO entry_profiles(entry_id, alias, pinned, hidden, use_count, last_used_at)
+	stmt := sqlite.Statement{SQL: `INSERT INTO entry_profiles(entry_id, alias, pinned, hidden, use_count, last_used_at)
 		VALUES(?, ?, ?, ?, ?, ?)
 		ON CONFLICT(entry_id) DO UPDATE SET alias=excluded.alias, pinned=excluded.pinned,
 			hidden=excluded.hidden, use_count=excluded.use_count, last_used_at=excluded.last_used_at`,
-		profile.EntryID, profile.Alias, boolInt(profile.Pinned), boolInt(profile.Hidden), profile.UseCount, used)
+		Args: []any{profile.EntryID, profile.Alias, boolInt(profile.Pinned), boolInt(profile.Hidden), profile.UseCount, used}}
+	if query == "" || profile.LastUsedAt == nil {
+		_, err := d.db.Execute(ctx, stmt.SQL, stmt.Args...)
+		return err
+	}
+	statements := append([]sqlite.Statement{stmt}, affinityStatements(query, strings.ToLower(profile.EntryID), *profile.LastUsedAt)...)
+	_, err := d.db.Transaction(ctx, statements)
 	return err
 }
 
@@ -222,11 +233,9 @@ func (d *DB) ResetLearning(ctx context.Context) error {
 	return err
 }
 
-const maxQueryAffinities = 2000
-
 // LoadQueryAffinities returns all persisted (query -> entry) learning rows.
 func (d *DB) LoadQueryAffinities(ctx context.Context) ([]model.QueryAffinity, error) {
-	rows, err := d.db.Query(ctx, `SELECT query, entry_id, use_count, last_used_at FROM query_affinities`)
+	rows, err := d.db.Query(ctx, `SELECT query, entry_id, use_count, last_used_at FROM query_affinities ORDER BY last_used_at DESC,use_count DESC,query,entry_id LIMIT ?`, model.MaxQueryAffinities)
 	if err != nil {
 		return nil, err
 	}
@@ -252,6 +261,15 @@ func (d *DB) LoadQueryAffinities(ctx context.Context) ([]model.QueryAffinity, er
 	return out, nil
 }
 
+func affinityStatements(query, entryID string, now time.Time) []sqlite.Statement {
+	return []sqlite.Statement{
+		{SQL: "INSERT INTO query_affinities(query,entry_id,use_count,last_used_at) VALUES(?,?,1,?) " +
+			"ON CONFLICT(query,entry_id) DO UPDATE SET use_count=query_affinities.use_count+1,last_used_at=excluded.last_used_at", Args: []any{query, entryID, now.Format(time.RFC3339Nano)}},
+		{SQL: "DELETE FROM query_affinities WHERE rowid IN (SELECT rowid FROM query_affinities " +
+			"ORDER BY last_used_at DESC,use_count DESC,query,entry_id LIMIT -1 OFFSET ?)", Args: []any{model.MaxQueryAffinities}},
+	}
+}
+
 // RecordQueryAffinity increments the (query -> entry) association and bounds
 // total table growth to the most recent maxQueryAffinities pairs.
 func (d *DB) RecordQueryAffinity(ctx context.Context, query, entryID string, now time.Time) (model.QueryAffinity, error) {
@@ -260,23 +278,9 @@ func (d *DB) RecordQueryAffinity(ctx context.Context, query, entryID string, now
 	if query == "" || entryID == "" {
 		return model.QueryAffinity{}, nil
 	}
-	stamp := now.Format(time.RFC3339Nano)
-	_, err := d.db.Execute(ctx, `INSERT INTO query_affinities(query, entry_id, use_count, last_used_at)
-		VALUES(?, ?, 1, ?)
-		ON CONFLICT(query, entry_id) DO UPDATE SET
-			use_count = query_affinities.use_count + 1,
-			last_used_at = excluded.last_used_at`,
-		query, entryID, stamp)
-	if err != nil {
+	if _, err := d.db.Transaction(ctx, affinityStatements(query, entryID, now)); err != nil {
 		return model.QueryAffinity{}, err
 	}
-	// Prune stale low-priority rows beyond cap without blocking the UI thread.
-	_, _ = d.db.Execute(ctx, `DELETE FROM query_affinities WHERE rowid IN (
-		SELECT rowid FROM query_affinities
-		ORDER BY last_used_at DESC, use_count DESC
-		LIMIT -1 OFFSET ?
-	)`, maxQueryAffinities)
-
 	rows, err := d.db.Query(ctx, `SELECT use_count FROM query_affinities WHERE query = ? AND entry_id = ?`, query, entryID)
 	count := 1
 	if err == nil && len(rows.Values) > 0 && len(rows.Values[0]) > 0 {

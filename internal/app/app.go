@@ -54,6 +54,8 @@ type App struct {
 	settingsSnap atomic.Pointer[settings.LauncherSettings]
 	profiles     map[string]model.Profile
 	profilesMu   sync.Mutex
+	writes       writeQueue
+	learning     search.Learning
 
 	appEngine       *search.Engine
 	fileEngine      *search.Engine
@@ -237,10 +239,10 @@ func (a *App) ready() {
 	a.dataDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "FluentLauncher")
 	a.profiles = map[string]model.Profile{}
 	a.settings = settings.Default()
-	a.appEngine = search.NewEngine()
-	a.fileEngine = search.NewEngine()
-	a.customEngine = search.NewEngine()
-	a.workspaceEngine = search.NewEngine()
+	a.appEngine = search.NewEngineWithLearning(&a.learning)
+	a.fileEngine = search.NewEngineWithLearning(&a.learning)
+	a.customEngine = search.NewEngineWithLearning(&a.learning)
+	a.workspaceEngine = search.NewEngineWithLearning(&a.learning)
 
 	a.config = store.NewConfigStore(a.dataDir)
 	a.themes = store.NewThemeStore(filepath.Join(a.dataDir, "themes"))
@@ -455,11 +457,7 @@ func (a *App) loadDatabase() {
 	}
 	a.profiles = profiles
 	if affinities, err := db.LoadQueryAffinities(context.Background()); err == nil && len(affinities) > 0 {
-		for _, eng := range []*search.Engine{a.appEngine, a.fileEngine, a.customEngine, a.workspaceEngine} {
-			if eng != nil {
-				eng.ReplaceAffinities(affinities)
-			}
-		}
+		a.learning.ReplaceAffinities(affinities)
 	}
 }
 
@@ -476,6 +474,7 @@ func (a *App) currentSettings() settings.LauncherSettings {
 // publishSettings makes the current settings visible to provider goroutines.
 func (a *App) publishSettings() {
 	snap := a.settings
+	a.learning.SetEnabled(snap.LearnSearchQueries)
 	a.settingsSnap.Store(&snap)
 }
 
@@ -889,6 +888,9 @@ func (a *App) applyConfiguration(pkg store.ConfigurationPackage) error {
 			return fmt.Errorf("%s: %w", locales.ShortcutsRegisterFailed(), err)
 		}
 	}
+	if len(pkg.Profiles) > 0 {
+		a.writes.wait()
+	}
 	if err := a.config.ImportSettings(a.db, pkg); err != nil {
 		if shortcutsChanged {
 			_ = a.syncGlobalShortcuts(a.settings, false)
@@ -1152,32 +1154,24 @@ func (a *App) recordUseForQuery(id, rawQuery string) {
 	profile.LastUsedAt = &now
 	a.profiles[id] = profile
 	a.profilesMu.Unlock()
-	if a.db != nil {
-		go func() { _ = a.db.SaveProfile(context.Background(), profile) }()
+	a.updateProfile(profile)
+	query := ""
+	if a.settings.LearnSearchQueries {
+		query = search.NormalizeAffinityQuery(rawQuery)
 	}
+	if query != "" {
+		a.learning.RecordAffinity(model.QueryAffinity{Query: rawQuery, EntryID: id, LastUsedAt: &now})
+	}
+	if db := a.db; db != nil {
+		a.queueWrite("", func() error { return db.SaveUsage(context.Background(), profile, query) })
+	}
+}
+
+func (a *App) updateProfile(profile model.Profile) {
 	a.appEngine.UpdateProfile(profile)
 	a.fileEngine.UpdateProfile(profile)
 	a.customEngine.UpdateProfile(profile)
 	a.workspaceEngine.UpdateProfile(profile)
-
-	if normQ := search.NormalizeAffinityQuery(rawQuery); normQ != "" {
-		affinity := model.QueryAffinity{
-			Query:      normQ,
-			EntryID:    id,
-			LastUsedAt: &now,
-		}
-		for _, eng := range []*search.Engine{a.appEngine, a.fileEngine, a.customEngine, a.workspaceEngine} {
-			if eng != nil {
-				eng.RecordAffinity(affinity)
-			}
-		}
-		if a.db != nil {
-			db := a.db
-			go func() {
-				_, _ = db.RecordQueryAffinity(context.Background(), normQ, id, now)
-			}()
-		}
-	}
 }
 
 func (a *App) changeProfile(id string, update func(model.Profile) model.Profile) {
@@ -1186,13 +1180,10 @@ func (a *App) changeProfile(id string, update func(model.Profile) model.Profile)
 	profile.EntryID = id
 	a.profiles[id] = profile
 	a.profilesMu.Unlock()
-	if a.db != nil {
-		go func() { _ = a.db.SaveProfile(context.Background(), profile) }()
+	if db := a.db; db != nil {
+		a.queueWrite("profile:"+id, func() error { return db.SaveProfile(context.Background(), profile) })
 	}
-	a.appEngine.UpdateProfile(profile)
-	a.fileEngine.UpdateProfile(profile)
-	a.customEngine.UpdateProfile(profile)
-	a.workspaceEngine.UpdateProfile(profile)
+	a.updateProfile(profile)
 	a.updateResults()
 }
 
@@ -1564,6 +1555,7 @@ func (a *App) close() {
 	if a.fileIndex != nil {
 		a.fileIndex.Close()
 	}
+	a.writes.wait()
 	if a.db != nil {
 		a.db.Close()
 	}

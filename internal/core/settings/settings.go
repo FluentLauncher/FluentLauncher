@@ -345,6 +345,7 @@ type LauncherSettings struct {
 	UpdateChannel      string                       `json:"UpdateChannel,omitempty"`
 	Hotkey             string                       `json:"Hotkey"`
 	Shortcuts          map[string]shortcuts.Binding `json:"Shortcuts"`
+	LearnSearchQueries bool                         `json:"LearnSearchQueries"`
 	ShowRecentEntries  bool                         `json:"ShowRecentEntries"`
 	ShowRecentSearches bool                         `json:"ShowRecentSearches"`
 	// KeepLastQuery leaves the query in place when the panel is shown again,
@@ -357,24 +358,24 @@ type LauncherSettings struct {
 	// the room left around it: 0 is flush with the left or top edge, 1 with
 	// the right or bottom edge, 0.5 centered. The settings preview sets them
 	// when the user drags the panel; they stay as the user left them.
-	AnchorX           float64            `json:"AnchorX"`
-	AnchorY           float64            `json:"AnchorY"`
-	Width             int                `json:"Width"`
-	Height            int                `json:"Height"`
-	MaxResults        int                `json:"MaxResults"`
-	Applications      CatalogOptions     `json:"Applications"`
-	Theme             ThemeSettings      `json:"Theme"`
-	Files             FileIndexOptions   `json:"Files"`
-	Plugins           PluginOptions      `json:"Plugins"`
-	VolumeWheel       VolumeWheelOptions `json:"VolumeWheel"`
-	CustomItems       []CustomLaunchItem `json:"CustomItems"`
-	WebSites          []WebSearchSite    `json:"WebSites"`
-	Workspaces        []Workspace        `json:"Workspaces"`
-	WebSearchTemplate        string        `json:"WebSearchTemplate"`
-	EnableCalculator         bool          `json:"EnableCalculator"`
-	EnableSystemCommands     bool          `json:"EnableSystemCommands"`
-	ConfirmDangerousCommands bool          `json:"ConfirmDangerousCommands"`
-	Tools                    []ToolOptions `json:"Tools"`
+	AnchorX                  float64            `json:"AnchorX"`
+	AnchorY                  float64            `json:"AnchorY"`
+	Width                    int                `json:"Width"`
+	Height                   int                `json:"Height"`
+	MaxResults               int                `json:"MaxResults"`
+	Applications             CatalogOptions     `json:"Applications"`
+	Theme                    ThemeSettings      `json:"Theme"`
+	Files                    FileIndexOptions   `json:"Files"`
+	Plugins                  PluginOptions      `json:"Plugins"`
+	VolumeWheel              VolumeWheelOptions `json:"VolumeWheel"`
+	CustomItems              []CustomLaunchItem `json:"CustomItems"`
+	WebSites                 []WebSearchSite    `json:"WebSites"`
+	Workspaces               []Workspace        `json:"Workspaces"`
+	WebSearchTemplate        string             `json:"WebSearchTemplate"`
+	EnableCalculator         bool               `json:"EnableCalculator"`
+	EnableSystemCommands     bool               `json:"EnableSystemCommands"`
+	ConfirmDangerousCommands bool               `json:"ConfirmDangerousCommands"`
+	Tools                    []ToolOptions      `json:"Tools"`
 }
 
 func Default() LauncherSettings {
@@ -400,6 +401,7 @@ func Default() LauncherSettings {
 		EnableCalculator:         true,
 		EnableSystemCommands:     true,
 		ConfirmDangerousCommands: true,
+		LearnSearchQueries:       true,
 		Tools:                    DefaultTools(),
 	}
 }

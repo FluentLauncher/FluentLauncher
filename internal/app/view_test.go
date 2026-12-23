@@ -367,7 +367,10 @@ func TestOtherPageActionsReportDone(t *testing.T) {
 	// resetLearning does the database wipe off the UI thread and marshals
 	// this finish back through the settings window, which a tester has none
 	// of; drive the UI half directly.
+	a.resetLearning()
+	a.writes.wait()
 	a.finishResetLearning()
+	t.Cleanup(a.writes.wait)
 	tt.Frame()
 	if !tt.HasText("学习数据已重置。") {
 		t.Fatalf("no confirmation after the reset: %q", tt.Texts())

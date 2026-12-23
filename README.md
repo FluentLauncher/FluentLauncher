@@ -71,7 +71,7 @@ FluentLauncher is a lightweight, single-file native launcher designed to feel ri
 FluentLauncher is local-first:
 
 - Settings, index, themes, and installed plugins stay on your machine under `%LOCALAPPDATA%\FluentLauncher`.
-- Search queries are never logged or uploaded.
+- Search learning stores up to 2,000 normalized search term and opened item pairs locally. Turn it off in General or reset learning data in Other. Diagnostic logs omit query text. Enabled plugins may receive queries according to their search settings.
 - Official plugin packages and app updates are cryptographically verified before installation.
 
 ## Documentation & Ecosystem

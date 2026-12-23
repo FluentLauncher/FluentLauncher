@@ -2271,6 +2271,14 @@
   "@settingsMaxResultsHint": {
     "description": "General page: hint of the maximum results field."
   },
+  "settingsLearnQueries": "学习搜索习惯",
+  "@settingsLearnQueries": {
+    "description": "General page: local search learning preference."
+  },
+  "settingsLearnQueriesHint": "在本机保存搜索词与打开条目的关联，用于排序。关闭后暂停记录和使用，已有数据可在「其他」中重置。",
+  "@settingsLearnQueriesHint": {
+    "description": "General page: local search learning preference."
+  },
   "settingsShowRecent": "空搜索时显示最近打开",
   "@settingsShowRecent": {
     "description": "General page: switch that shows recent items on an empty search."

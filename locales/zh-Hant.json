@@ -430,6 +430,8 @@
   "settingsPlacementHint": "呼叫面板時所在的螢幕",
   "settingsMaxResults": "最大結果數",
   "settingsMaxResultsHint": "每次搜尋最多顯示的項目",
+  "settingsLearnQueries": "學習搜尋習慣",
+  "settingsLearnQueriesHint": "在本機保存搜尋詞與開啟項目的關聯，用於排序。關閉後暫停記錄和使用，已有資料可在「其他」中重設。",
   "settingsShowRecent": "空搜尋時顯示最近開啟",
   "settingsShowRecentHint": "未輸入關鍵詞時列出最近使用的項目",
   "settingsKeepLastQuery": "重新開啟時保留上次輸入",

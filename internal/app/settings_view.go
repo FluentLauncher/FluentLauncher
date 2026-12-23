@@ -530,6 +530,7 @@ func (a *App) generalPage(c *ui.Context) {
 		})
 		a.panelSizePreview(c)
 		a.numberRow(c, locales.SettingsMaxResults(), locales.SettingsMaxResultsHint(), &a.settingsDraft.MaxResults, 5, 200, 5)
+		a.switchRow(c, locales.SettingsLearnQueries(), locales.SettingsLearnQueriesHint(), &a.settingsDraft.LearnSearchQueries)
 		a.switchRow(c, locales.SettingsShowRecent(), locales.SettingsShowRecentHint(), &a.settingsDraft.ShowRecentEntries)
 		a.switchRow(c, locales.SettingsKeepLastQuery(), locales.SettingsKeepLastQueryHint(), &a.settingsDraft.KeepLastQuery)
 	})
@@ -1057,12 +1058,8 @@ func (a *App) aboutPage(c *ui.Context) {
 					}
 				}
 				a.profilesMu.Unlock()
-				if a.db != nil {
-					go func() {
-						for _, profile := range changed {
-							_ = a.db.SaveProfile(context.Background(), profile)
-						}
-					}()
+				if db := a.db; db != nil && len(changed) > 0 {
+					a.queueWrite("", func() error { return db.ImportProfiles(context.Background(), changed, true) })
 				}
 				m := a.profileMap()
 				a.appEngine.UpdateProfiles(m)
@@ -1180,18 +1177,24 @@ func (a *App) resetLearning() {
 		return
 	}
 	db := a.db
-	go func() {
+	// Clear before accepting new launches, so subsequent snapshots start at zero.
+	a.clearLearning()
+	a.queueWrite("", func() error {
 		if err := db.ResetLearning(context.Background()); err != nil {
-			a.settingsWin.Update(func() { a.settingsError = err.Error() })
-			return
+			return err
 		}
-		a.settingsWin.Update(a.finishResetLearning)
-	}()
+		a.publishUpdate(a.finishResetLearning)
+		return nil
+	})
 }
 
-// finishResetLearning clears the learned profiles in memory, refreshes the
-// engines and reports the outcome. It runs on the UI thread.
 func (a *App) finishResetLearning() {
+	a.settingsError = ""
+	a.settingsNotice = locales.SettingsLearningResetDone()
+}
+
+// clearLearning runs on the UI thread.
+func (a *App) clearLearning() {
 	a.profilesMu.Lock()
 	for id, profile := range a.profiles {
 		profile.UseCount = 0
@@ -1204,12 +1207,7 @@ func (a *App) finishResetLearning() {
 	a.fileEngine.UpdateProfiles(m)
 	a.customEngine.UpdateProfiles(m)
 	a.workspaceEngine.UpdateProfiles(m)
-	a.appEngine.ClearAffinities()
-	a.fileEngine.ClearAffinities()
-	a.customEngine.ClearAffinities()
-	a.workspaceEngine.ClearAffinities()
-	a.settingsError = ""
-	a.settingsNotice = locales.SettingsLearningResetDone()
+	a.learning.ClearAffinities()
 	a.updateResults()
 }
 

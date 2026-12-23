@@ -82,6 +82,8 @@ type Profile struct {
 	LastUsedAt *time.Time `json:"LastUsedAt"`
 }
 
+const MaxQueryAffinities = 2000
+
 // QueryAffinity records how often a normalized search query led the user to open
 // a specific entry, powering query-aware ranking boosts.
 type QueryAffinity struct {

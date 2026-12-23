@@ -5,11 +5,14 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"fluentlauncher/internal/core/model"
+	"fluentlauncher/internal/core/search"
 	"fluentlauncher/internal/diag"
 	"fluentlauncher/locales"
 )
@@ -75,5 +78,41 @@ func TestDiagnosticsCardStatesAndLocales(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestFirstNonemptyAppliedSkipsEmptyAndObsoleteBatches(t *testing.T) {
+	a := newLocalizedApp()
+	dir := t.TempDir()
+	r, err := diag.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.diagnostics = r
+	r.Start()
+	send := func(id int64, rows ...model.Result) {
+		now := time.Now()
+		a.deliverQuery(queryDelivery{generation: id, query: "private-query", started: now, queued: now, update: search.Update{Results: rows}})
+	}
+	row := model.Result{Entry: model.Entry{ID: "one", Title: "private-title"}}
+	a.updateResults()
+	first := a.queryGeneration.Load()
+	send(first)
+	a.updateResults()
+	second := a.queryGeneration.Load()
+	send(first, row)
+	send(second)
+	send(second, row)
+	send(second, row, model.Result{Entry: model.Entry{ID: "two"}})
+	a.updateResults()
+	send(a.queryGeneration.Load(), row)
+	r.Close()
+	data, err := os.ReadFile(filepath.Join(dir, "launcher.0.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := string(data)
+	if strings.Count(logs, "first_nonempty_applied") != 2 || strings.Count(logs, "first_applied") != 3 || strings.Contains(logs, "private-") {
+		t.Fatal(logs)
 	}
 }

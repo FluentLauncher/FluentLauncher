@@ -58,6 +58,9 @@ func (a *App) deliverQuery(value queryDelivery) {
 	}
 	started := time.Now()
 	first := !a.resultsReady
+	// Collect accumulates batches. A timed empty update may precede the
+	// first rows, and several batches may be coalesced before reaching the UI.
+	firstWithRows := len(value.update.Results) > 0 && (first || len(a.results) == 0)
 	queryChanged := a.resultsQuery != value.query
 	if queryChanged {
 		a.clearSystemCommandConfirmIfMoved("")
@@ -76,6 +79,9 @@ func (a *App) deliverQuery(value queryDelivery) {
 	if a.diagnostics != nil {
 		a.diagnostics.Measure("ui_queue", started.Sub(value.queued), "query_id", value.generation)
 		a.diagnostics.Measure("ui_apply", applied.Sub(started), "query_id", value.generation, "results", len(value.update.Results))
+		if firstWithRows && a.diagnostics.Active() {
+			a.diagnostics.Measure("first_nonempty_applied", applied.Sub(value.started), "query_id", value.generation, "results", len(value.update.Results))
+		}
 		if first {
 			a.diagnostics.Measure("first_applied", applied.Sub(value.started), "query_id", value.generation, "results", len(value.update.Results))
 		}

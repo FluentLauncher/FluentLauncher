@@ -123,6 +123,11 @@ func TestSystemCommandDangerousConfirmationAndSafeExecution(t *testing.T) {
 		t.Fatal("timed out waiting for lock command execution")
 	}
 
+	// Reopening after a successful action requires a fresh batch.
+	if a.resultsReady {
+		t.Fatal("hidden panel still accepts actions")
+	}
+	a.deliverQuery(queryDelivery{generation: a.queryGeneration.Load(), query: a.query, update: search.Update{Results: a.results}})
 	// Dangerous command executes on second consecutive press within timeout.
 	a.selectResult(0)
 	a.executeSelected(model.Open) // arms

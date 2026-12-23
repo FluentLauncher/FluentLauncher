@@ -16,6 +16,9 @@ import (
 )
 
 func (a *App) openActions() {
+	if !a.canActOnResults() {
+		return
+	}
 	entry, ok := a.selected()
 	if !ok {
 		return
@@ -42,6 +45,9 @@ func (a *App) hideActions() {
 }
 
 func (a *App) runAction() {
+	if !a.canActOnResults() {
+		return
+	}
 	entry, ok := a.selected()
 	if !ok || a.actionIndex < 0 || a.actionIndex >= len(a.actions) {
 		return

@@ -342,6 +342,7 @@ func TestRecorderCapturesEscapeAndEnterWithoutExecuting(t *testing.T) {
 func TestActionsLeftReturnsToSearch(t *testing.T) {
 	a := newLocalizedApp()
 	a.results = []model.Result{{Entry: model.Entry{ID: "one", Title: "One", Kind: model.Application}}}
+	a.resultsReady = true
 	a.openActions()
 	tt := ui.NewTester(a.view, 760, 560)
 	tt.Key(0, ui.KeyLeft)
@@ -357,6 +358,7 @@ func TestActionsScrollToKeyboardSelection(t *testing.T) {
 	const height = 300
 	a := newLocalizedApp()
 	a.results = []model.Result{{Entry: model.Entry{ID: "one", Title: "One", Kind: model.Application, LaunchTarget: `C:\Windows\notepad.exe`}}}
+	a.resultsReady = true
 	a.openActions()
 	last := a.actions[len(a.actions)-1].Title
 	tt := ui.NewTester(a.view, 760, height)
@@ -383,6 +385,7 @@ func TestActionAndPromptRemapping(t *testing.T) {
 	a.settings.Shortcuts["prompt.confirm"] = shortcuts.Binding{Keys: []string{"Ctrl+Enter"}, Enabled: true}
 	a.settings.Shortcuts["prompt.cancel"] = shortcuts.Binding{Keys: []string{"Ctrl+Escape"}, Enabled: true}
 	a.results = []model.Result{{Entry: model.Entry{ID: "one", Title: "One", Kind: model.Application}}}
+	a.resultsReady = true
 	a.openActions()
 	tt := ui.NewTester(a.view, 760, 560)
 	if !tt.HasText("Ctrl+1") {

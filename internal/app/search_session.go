@@ -21,20 +21,20 @@ func (a *App) updateResults() {
 	if a.query != a.resultsQuery {
 		a.clearSystemCommandConfirmIfMoved("")
 	}
-	if a.panel == nil {
-		return
-	}
+	// Keep the old rows painted while waiting for the first batch, but
+	// invalidate their input handlers and late callbacks immediately.
+	a.resultsReady = false
+	a.pendingOpen = false
 	if a.queryCancel != nil {
 		a.queryCancel()
+		a.queryCancel = nil
+	}
+	generation := a.queryGeneration.Add(1)
+	if a.panel == nil || !a.panel.IsVisible() {
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.queryCancel = cancel
-	generation := a.queryGeneration.Add(1)
-	if !a.panel.IsVisible() {
-		cancel()
-		return
-	}
-	a.resultsReady = false
 	started := time.Now()
 	query := a.query
 	// The query goroutine must not read fields the UI thread replaces on
@@ -91,7 +91,8 @@ func (a *App) setResults(results []model.Result) {
 	}
 	selected, ok := a.selected()
 	a.clearSystemCommandConfirmIfMoved(selected.ID)
-	if a.actionsOpen && (!ok || !search.EntriesEqual(previous, selected)) {
+	if (a.actionsOpen || a.pendingOpen) && (!ok || !search.EntriesEqual(previous, selected)) {
+		a.pendingOpen = false
 		a.hideActions()
 	}
 	if !ok || selected.ID != a.preferredResultID {
@@ -147,8 +148,10 @@ func (a *App) selected() (model.Entry, bool) {
 	return a.results[a.chosen].Entry, true
 }
 
+func (a *App) canActOnResults() bool { return a.resultsReady && !a.composing }
+
 func (a *App) executeSelected(action model.EntryAction) {
-	if !a.resultsReady {
+	if !a.canActOnResults() {
 		return
 	}
 	entry, ok := a.selected()

@@ -63,6 +63,7 @@ func TestSearchMotionKeepsKeyboardFocus(t *testing.T) {
 			{Entry: model.Entry{ID: "two", Title: "Second", Kind: model.Application}},
 		}
 		a.query = "retained query"
+		a.resultsReady = true
 		tt := ui.NewTester(a.view, 480, 320)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
 		a.input.Focus()

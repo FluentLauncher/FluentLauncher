@@ -95,6 +95,7 @@ func TestActionPanelKeyboard(t *testing.T) {
 		t.Run(shortcut.name, func(t *testing.T) {
 			a := newLocalizedApp()
 			a.query = "Example"
+			a.resultsReady = true
 			a.results = []model.Result{
 				{Entry: model.Entry{ID: "other", Title: "Another Example", Kind: model.Application}},
 				{Entry: model.Entry{ID: "x", Title: "Example", Kind: model.Application}},
@@ -164,6 +165,7 @@ func TestActionPanelNumberedShortcuts(t *testing.T) {
 		for _, width := range []int{480, 760} {
 			t.Run(strconv.Itoa(width)+"/"+target, func(t *testing.T) {
 				a := newLocalizedApp()
+				a.resultsReady = true
 				a.results = []model.Result{{Entry: model.Entry{
 					ID: "x", Title: "Example", Kind: model.Application, LaunchTarget: target,
 				}}}
@@ -199,6 +201,7 @@ func TestActionPanelNumberedShortcuts(t *testing.T) {
 func TestActionPanelToggleKeepsQuery(t *testing.T) {
 	a := newLocalizedApp()
 	a.query = "Example"
+	a.resultsReady = true
 	a.results = []model.Result{{Entry: model.Entry{ID: "x", Title: "Example", Kind: model.Application}}}
 	tt := ui.NewTester(a.view, 760, 560)
 	a.input.Focus()

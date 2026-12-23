@@ -77,6 +77,7 @@ func TestCommandCatalogLifecycle(t *testing.T) {
 	disabled.EnabledIDs = nil
 	a.plugins.Configure(registrations, disabled)
 	a.query = "jtb"
+	a.resultsReady = true
 	a.executeSelected(model.Open)
 	if a.query != "jtb" || len(find(search.ParseQuery("qyjt"))) != 0 {
 		t.Fatal("stale command after disable")

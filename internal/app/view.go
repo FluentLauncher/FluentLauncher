@@ -44,12 +44,15 @@ func (a *App) view(c *ui.Context) {
 		a.executeSelected(model.Open)
 	}
 
-	for _, id := range []string{"search.dismiss", "search.execute", "search.next", "search.previous", "search.actions"} {
-		if a.shortcut(c, id) {
-			a.runSearchCommand(id)
+	// Ctrl chords can reach window shortcuts while the IME owns Enter.
+	if !a.composing {
+		for _, id := range []string{"search.dismiss", "search.execute", "search.next", "search.previous", "search.actions"} {
+			if a.shortcut(c, id) {
+				a.runSearchCommand(id)
+			}
 		}
+		a.pluginShortcuts(c)
 	}
-	a.pluginShortcuts(c)
 
 	a.drawShell(c, &theme, func() {
 		ui.Column(c).Fill().Children(func() {
@@ -190,11 +193,11 @@ func (a *App) row(c *ui.Context, theme *ui.Theme, index int) {
 				TextColor(muted).SingleLine().Tooltip(a.shortcutHint("search.actions"))
 		}
 	})
-	if row.RightClicked() {
+	if row.RightClicked() && a.canActOnResults() {
 		a.selectResult(index)
 		a.openActions()
 	}
-	if row.Clicked() {
+	if row.Clicked() && a.canActOnResults() {
 		a.selectResult(index)
 		a.pendingOpen = true
 	}

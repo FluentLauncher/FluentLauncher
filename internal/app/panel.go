@@ -35,6 +35,9 @@ func (a *App) showWithQuery(initialQuery string) {
 }
 
 func (a *App) hidePanel() {
+	a.resultsReady = false
+	a.pendingOpen = false
+	a.composing = false
 	a.clearSystemCommandConfirmIfMoved("")
 	if a.queryCancel != nil {
 		a.queryCancel()

@@ -342,6 +342,9 @@ func (a *App) elementShortcut(c *ui.Context, element ui.Element, id string) bool
 
 // Search input uses this before its editor consumes Enter, arrows or Menu.
 func (a *App) searchTextKey(k ui.TextKey) bool {
+	if a.composing {
+		return false
+	}
 	for _, id := range []string{"search.dismiss", "search.execute", "search.next", "search.previous", "search.actions"} {
 		if a.matchesShortcut(id, k.Mods, k.Key) {
 			a.runSearchCommand(id)

@@ -8,6 +8,7 @@ import (
 
 	"fluentlauncher/internal/core/model"
 	"fluentlauncher/internal/core/search"
+	"fluentlauncher/internal/core/shortcuts"
 )
 
 func TestQueryDeliveryKeepsLatestAcrossGenerations(t *testing.T) {
@@ -177,5 +178,84 @@ func TestDangerousConfirmationExpiresWithSearch(t *testing.T) {
 				t.Fatal("stale confirmation")
 			}
 		})
+	}
+}
+
+// A plugin row without actions reports accidental dispatch via a notice.
+func TestSearchCompositionKeepsCandidateKeys(t *testing.T) {
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyK} {
+		a := newLocalizedApp()
+		a.settings.Shortcuts["search.execute"] = shortcuts.Binding{Keys: []string{"Enter", "Ctrl+Enter"}, Enabled: true}
+		a.query = "wei"
+		row := model.Result{Entry: model.Entry{ID: "chat", Title: "微信", Kind: model.Plugin}}
+		a.deliverQuery(queryDelivery{query: a.query, update: search.Update{Results: []model.Result{row}}})
+		tt := ui.NewTester(a.view, 760, 560)
+		a.input.Focus()
+		tt.Frame()
+		tt.Compose("xin", 3)
+		if !a.composing {
+			t.Fatal("expected an active input method")
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Key(ui.Ctrl, key)
+		if a.notice != "" || a.actionsOpen || a.query != "wei" {
+			t.Errorf("shortcut during composition: key=%v query=%q notice=%q menu=%v", key, a.query, a.notice, a.actionsOpen)
+			continue
+		}
+		tt.Type("信")
+		tt.Frame()
+		if a.query != "wei信" || a.composing {
+			t.Fatalf("commit: query=%q composing=%v", a.query, a.composing)
+		}
+		a.deliverQuery(queryDelivery{generation: a.queryGeneration.Load(), query: a.query, update: search.Update{Results: a.results}})
+		tt.Key(ui.Ctrl, key)
+		if a.notice == "" && !a.actionsOpen {
+			t.Fatalf("shortcut %v still unavailable after commit", key)
+		}
+	}
+}
+
+func TestRapidInputCannotActOnPreviousResults(t *testing.T) {
+	a := newLocalizedApp()
+	tt := ui.NewTester(a.view, 760, 560)
+	a.input.Focus()
+	tt.Frame()
+	tt.Type("w")
+	row := model.Result{Entry: model.Entry{ID: "old", Title: "Old", Kind: model.Plugin}}
+	first := queryDelivery{generation: a.queryGeneration.Load(), query: a.query, update: search.Update{Results: []model.Result{row}}}
+	a.deliverQuery(first)
+	tt.Type("x")
+	tt.Key(ui.Ctrl, ui.KeyK)
+	if a.actionsOpen {
+		t.Fatal("opened stale actions while waiting for wx")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.notice != "" {
+		t.Fatal("dispatched stale entry")
+	}
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type("ei信")
+	if a.query != "wei信" {
+		t.Fatalf("rapid edits: %q", a.query)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.query != "" {
+		t.Fatal("Escape did not clear the query")
+	}
+	a.deliverQuery(queryDelivery{generation: a.queryGeneration.Load(), query: ""})
+	a.deliverQuery(first)
+	if len(a.results) != 0 || a.resultsQuery != "" {
+		t.Fatal("late results returned after clearing")
+	}
+}
+
+func TestPendingClickCannotSwitchTargets(t *testing.T) {
+	a := newLocalizedApp()
+	a.setResults([]model.Result{{Entry: model.Entry{ID: "old", Kind: model.Plugin}}})
+	a.selectResult(0)
+	a.pendingOpen = true
+	a.setResults([]model.Result{{Entry: model.Entry{ID: "new", Kind: model.Plugin}}})
+	if a.pendingOpen {
+		t.Fatal("queued click would open the replacement row")
 	}
 }

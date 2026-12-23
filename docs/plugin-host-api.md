@@ -72,6 +72,8 @@ type Host interface {
 
 `launcher.*`、`dialogs.*`、`shell.*` 仅在宿主正在处理显式 execute / executeCommand 时可用；查询链路不能弹窗、抢焦点或打开文件。支持宿主服务的显式动作拥有独立的两分钟上限，普通查询仍使用现有毫秒级超时。异步业务任务仍应立即返回，后续任务 API 尚未开放。
 
+声明 `backgroundStartup` 和 `view.open` 的常驻插件可从自身原生控件的菜单或双击事件打开独立视图。请求使用 `host.view.open`，指定 `viewId`、`detached: true` 和可见控件的 `sourceWindow`（HWND），省略业务参数。宿主从 RPC 进程取得 PID，核对窗口归属、可见性和最近两秒的会话输入。该检查是受信任插件的交互提示，系统最近输入时间本身不能证明具体点击位置。查询期间禁止走这条路径，其他交互服务仍要求原有命令或动作。
+
 ## 独立配置与数据
 
 插件设置支持三层分级模式，完整协议、布局积木与迁移清单见 [插件设置页三层架构与动态表单视图规范](plugin-settings-views.md)：

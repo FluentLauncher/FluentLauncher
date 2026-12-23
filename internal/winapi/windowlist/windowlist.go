@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -24,6 +25,7 @@ var (
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 	shcore                       = windows.NewLazySystemDLL("shcore.dll")
 	procEnumWindows              = user32.NewProc("EnumWindows")
+	procGetLastInputInfo         = user32.NewProc("GetLastInputInfo")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procIsWindow                 = user32.NewProc("IsWindow")
 	procIsIconic                 = user32.NewProc("IsIconic")
@@ -118,6 +120,27 @@ func List(ctx context.Context) ([]model.Entry, error) {
 		return state.entries, err
 	}
 	return state.entries, nil
+}
+
+// RecentDesktopInput checks a native gesture reported by a trusted plugin.
+// The taskbar widget is a child window and the floating widget is non-activating,
+// so the foreground process can be Explorer or the previously focused app.
+func RecentDesktopInput(hwnd uintptr, pid uint32) bool {
+	if hwnd == 0 || pid == 0 || !boolCall(procIsWindowVisible, hwnd) {
+		return false
+	}
+	var owner uint32
+	if _, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &owner); err != nil || owner != pid {
+		return false
+	}
+	var last struct{ Size, Tick uint32 }
+	last.Size = uint32(unsafe.Sizeof(last))
+	if !boolCall(procGetLastInputInfo, uintptr(unsafe.Pointer(&last))) {
+		return false
+	}
+	// GetLastInputInfo returns a wrapping 32-bit tick count.
+	elapsed := uint32(windows.DurationSinceBoot().Milliseconds()) - last.Tick
+	return elapsed <= uint32((2 * time.Second).Milliseconds())
 }
 
 func switchable(hwnd uintptr, self uint32) (string, uint32, bool) {

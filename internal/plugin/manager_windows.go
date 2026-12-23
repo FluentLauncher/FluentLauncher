@@ -77,6 +77,7 @@ func (m *Manager) SetHostProvider(factory func(protocol.Registration) HostProvid
 func (m *Manager) newClient(registration protocol.Registration) *Client {
 	client := NewClient(registration.Path(), registration.Manifest.ID)
 	client.requiresHost = len(registration.Manifest.RequiredHostServices) > 0
+	client.desktopWidget = registration.Manifest.BackgroundStartup
 	if m.hostFactory != nil {
 		client.host = m.hostFactory(registration)
 	}

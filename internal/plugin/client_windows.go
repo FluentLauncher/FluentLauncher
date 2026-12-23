@@ -18,6 +18,7 @@ import (
 
 	"fluentlauncher/internal/plugin/protocol"
 	"fluentlauncher/internal/plugin/rpc"
+	"fluentlauncher/internal/winapi/windowlist"
 	"fluentlauncher/locales"
 )
 
@@ -58,6 +59,8 @@ type Client struct {
 	requiresHost     bool
 	hostReady        atomic.Bool
 	interactiveCount atomic.Int32
+	desktopWidget    bool
+	querying         atomic.Bool
 	settingsEvents   atomic.Bool
 	capsMu           sync.RWMutex
 	capabilities     []string
@@ -145,6 +148,25 @@ func (c *Client) stopPeer(peer *rpc.Peer) {
 	}
 }
 
+// A native widget click has no enclosing executeCommand RPC. This one request
+// may open the caller's own detached view, never other interactive services.
+func (c *Client) interactiveRequest(method string, params json.RawMessage, pid uint32, verify func(uintptr, uint32) bool) bool {
+	if c.interactiveCount.Load() > 0 {
+		return true
+	}
+	if method != "host.view.open" || !c.desktopWidget || c.querying.Load() {
+		return false
+	}
+	var req struct {
+		protocol.OpenViewAction
+		SourceWindow uintptr `json:"sourceWindow"`
+	}
+	if json.Unmarshal(params, &req) != nil || req.SourceWindow == 0 || !req.Detached || len(req.Params) != 0 || req.ViewID == "" {
+		return false
+	}
+	return verify(req.SourceWindow, pid)
+}
+
 func (c *Client) Query(ctx context.Context, query protocol.Query, timeout time.Duration) (protocol.QueryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.QueryResult{}, err
@@ -181,7 +203,9 @@ func (c *Client) Query(ctx context.Context, query protocol.Query, timeout time.D
 		return protocol.QueryResult{}, err
 	}
 	start := time.Now()
+	c.querying.Store(true)
 	raw, err := c.requestLocked(ctx, "query", reqQuery, query, timeout)
+	c.querying.Store(false)
 	if err != nil {
 		c.fail(err, ctx)
 		if shouldResetPeer(ctx, err) {
@@ -449,7 +473,8 @@ func (c *Client) startLocked(ctx context.Context) error {
 		if provider == nil || !c.hostReady.Load() {
 			return nil, &rpc.Error{Code: -32601, Message: "host services are unavailable"}
 		}
-		return provider.Call(ctx, method, params, c.interactiveCount.Load() > 0)
+		interactive := c.interactiveRequest(method, params, uint32(command.Process.Pid), windowlist.RecentDesktopInput)
+		return provider.Call(ctx, method, params, interactive)
 	}))
 	c.stderrMu.Lock()
 	c.stderr = ""

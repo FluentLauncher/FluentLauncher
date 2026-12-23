@@ -205,6 +205,9 @@ func (a *App) openPluginView(pluginID, viewID string, params map[string]string, 
 		for _, existing := range a.pluginWins {
 			if existing.pluginID == pluginID && existing.win != nil {
 				existing.busy = true
+				if existing.win.IsMinimized() {
+					existing.win.Restore()
+				}
 				existing.win.Show()
 				existing.win.Focus()
 				sid := existing.id

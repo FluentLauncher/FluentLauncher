@@ -41,10 +41,11 @@ type personalRule struct {
 // Engine publishes immutable entry snapshots. Each entry's personal rule is
 // independently replaced, so recording a launch never copies the whole index.
 type Engine struct {
-	mu      sync.RWMutex
-	entries []indexedEntry
-	byID    map[string]int // lowered entry ID -> index in entries
-	rebuild sync.Mutex
+	mu        sync.RWMutex
+	entries   []indexedEntry
+	spellings []appSpelling
+	byID      map[string]int // lowered entry ID -> index in entries
+	rebuild   sync.Mutex
 	// Most file indexes have no personal aliases. In that case a lexical
 	// miss can skip loading its separate rule altogether. This flag remains
 	// enabled after alias removal, avoiding coordination with active queries.
@@ -76,6 +77,7 @@ func (e *Engine) ReplaceEntries(entries []model.Entry, profiles map[string]model
 
 	normProfiles := normalizeProfiles(profiles)
 	next := make([]indexedEntry, 0, len(entries))
+	var spellings []appSpelling
 	byID := make(map[string]int, len(entries))
 	for _, entry := range entries {
 		key := strings.ToLower(entry.ID)
@@ -88,13 +90,18 @@ func (e *Engine) ReplaceEntries(entries []model.Entry, profiles map[string]model
 		}
 		byID[key] = len(next)
 		profile := normProfiles[key]
-		next = append(next, prepare(key, entry, profile, old))
+		item := prepare(key, entry, profile, old)
+		if entry.Kind == model.Application && entry.SourceID == "applications" {
+			spellings = append(spellings, appSpelling{index: len(next), names: applicationNames(item)})
+		}
+		next = append(next, item)
 		if profile.Alias != "" {
 			e.hasAliasRules.Store(true)
 		}
 	}
 	e.mu.Lock()
 	e.entries = next
+	e.spellings = spellings
 	e.byID = byID
 	e.mu.Unlock()
 }
@@ -155,7 +162,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 	affinityScores := e.queryAffinityScores(normQuery, now)
 
 	e.mu.RLock()
-	entries := e.entries
+	entries, spellings := e.entries, e.spellings
 	e.mu.RUnlock()
 
 	h := make(candidateHeap, 0, min(limit, len(entries)))
@@ -189,13 +196,10 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) []model.Re
 			score += ProfileBonus(rule.profile, now, len(tokens) == 0)
 		}
 		score += affinity
-		result := candidate{entry: entry, score: score}
-		if len(h) < limit {
-			h.push(result)
-		} else if candidateBetter(result, h[0]) {
-			h[0] = result
-			h.siftDown(0)
-		}
+		h.offer(candidate{entry: entry, score: score}, limit)
+	}
+	if len(h) == 0 && len(spellings) > 0 && correctable(normQuery) {
+		h.suggestApplications(ctx, entries, spellings, normQuery, min(limit, 3), now)
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -458,7 +462,14 @@ func candidateBetter(a, b candidate) bool {
 // candidateHeap is a non-boxing min-heap (worst retained candidate at index 0).
 type candidateHeap []candidate
 
-func (h *candidateHeap) push(c candidate) {
+func (h *candidateHeap) offer(c candidate, limit int) {
+	if len(*h) == limit {
+		if candidateBetter(c, (*h)[0]) {
+			(*h)[0] = c
+			(*h).siftDown(0)
+		}
+		return
+	}
 	*h = append(*h, c)
 	i := len(*h) - 1
 	for i > 0 {

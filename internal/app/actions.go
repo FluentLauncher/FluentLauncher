@@ -21,6 +21,8 @@ func (a *App) openActions() {
 		return
 	}
 	profile := a.profile(entry.ID)
+	// Opening the menu explicitly selects its target across later batches.
+	a.preferredResultID = entry.ID
 	a.actions = search.CommandsFor(entry, profile.Pinned, a.anyHidden())
 	a.actionsOpen = true
 	a.actionIndex = 0

@@ -141,8 +141,8 @@ type App struct {
 	confirmAt           time.Time
 	fileIndexBusy       bool
 	market              marketplaceState
-	official          officialState
-	lastPreview       settings.ThemeSettings
+	official            officialState
+	lastPreview         settings.ThemeSettings
 	blurSlider          float64
 	blurSliderInt       int
 	trayClickAt         time.Time
@@ -621,6 +621,7 @@ func (a *App) showWithQuery(initialQuery string) {
 }
 
 func (a *App) hidePanel() {
+	a.clearSystemCommandConfirmIfMoved("")
 	if a.queryCancel != nil {
 		a.queryCancel()
 		a.queryGeneration.Add(1)
@@ -1182,6 +1183,9 @@ func (a *App) findEntry(id string) (model.Entry, bool) {
 }
 
 func (a *App) updateResults() {
+	if a.query != a.resultsQuery {
+		a.clearSystemCommandConfirmIfMoved("")
+	}
 	if a.panel == nil {
 		return
 	}
@@ -1248,6 +1252,10 @@ func (a *App) setResults(results []model.Result) {
 		}
 	}
 	selected, ok := a.selected()
+	a.clearSystemCommandConfirmIfMoved(selected.ID)
+	if a.actionsOpen && (!ok || !search.EntriesEqual(previous, selected)) {
+		a.hideActions()
+	}
 	if !ok || selected.ID != a.preferredResultID {
 		a.preferredResultID = ""
 	}

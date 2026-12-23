@@ -60,6 +60,7 @@ func (a *App) deliverQuery(value queryDelivery) {
 	first := !a.resultsReady
 	queryChanged := a.resultsQuery != value.query
 	if queryChanged {
+		a.clearSystemCommandConfirmIfMoved("")
 		a.resultsQuery = value.query
 		a.preferredResultID = ""
 	}

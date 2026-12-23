@@ -128,3 +128,54 @@ func TestNewQueryResetsSelectionAndScrollWithSameResults(t *testing.T) {
 		t.Fatalf("new query first visible row = %d, want 0", first)
 	}
 }
+
+func TestActionsStayOnOriginalResultAndCloseWhenInvalidated(t *testing.T) {
+	a := newLocalizedApp()
+	a.query = "demo"
+	early := model.Result{Entry: model.Entry{ID: "early", Title: "Demo", Kind: model.Application, RunElevated: true}}
+	late := model.Result{Entry: model.Entry{ID: "late", Title: "Demo 2", Kind: model.Application}}
+	send := func(items ...model.Result) {
+		a.deliverQuery(queryDelivery{query: a.query, update: search.Update{Results: items}})
+	}
+	send(early)
+	tt := ui.NewTester(a.view, 760, 560)
+	a.input.Focus()
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyK)
+	tt.Frame()
+	send(late, early)
+	if selected, _ := a.selected(); !a.actionsOpen || selected.ID != "early" {
+		t.Fatal("late batch changed the menu target")
+	}
+	early.Entry.RunElevated = false
+	send(late, early)
+	if selected, _ := a.selected(); a.actionsOpen || selected.RunElevated {
+		t.Fatal("stale elevated action survived refresh")
+	}
+	a.openActions()
+	send(late)
+	if a.actionsOpen {
+		t.Fatal("removed entry retained its menu")
+	}
+}
+
+func TestDangerousConfirmationExpiresWithSearch(t *testing.T) {
+	for name, dismiss := range map[string]func(*App){
+		"dismiss": func(a *App) { a.runSearchCommand("search.dismiss") },
+		"blur":    (*App).hidePanel,
+		"edit":    func(a *App) { a.query = "new"; a.updateResults() },
+		"reorder": func(a *App) { a.setResults([]model.Result{{Entry: model.Entry{ID: "other"}}}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newLocalizedApp()
+			a.query = "shutdown"
+			a.resultsQuery = a.query
+			key := "sys.cmd:" + search.PowerShutdownID
+			a.armOrConfirm(key)
+			dismiss(a)
+			if a.isConfirming(key) {
+				t.Fatal("stale confirmation")
+			}
+		})
+	}
+}

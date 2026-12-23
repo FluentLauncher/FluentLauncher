@@ -17,26 +17,21 @@ func ResultsEqual(a, b []model.Result) bool {
 		if a[i].Score != b[i].Score {
 			return false
 		}
-		ea, eb := &a[i].Entry, &b[i].Entry
-		if ea.ID != eb.ID || ea.Title != eb.Title || ea.Subtitle != eb.Subtitle ||
-			ea.LaunchTarget != eb.LaunchTarget || ea.Kind != eb.Kind || ea.SourceID != eb.SourceID ||
-			ea.IconPath != eb.IconPath || ea.CopyText != eb.CopyText || ea.PreviewText != eb.PreviewText ||
-			ea.PluginID != eb.PluginID || ea.PluginResult != eb.PluginResult ||
-			len(ea.Actions) != len(eb.Actions) || len(ea.Aliases) != len(eb.Aliases) {
+		if !EntriesEqual(a[i].Entry, b[i].Entry) {
 			return false
-		}
-		for j := range ea.Actions {
-			if ea.Actions[j] != eb.Actions[j] {
-				return false
-			}
-		}
-		for j := range ea.Aliases {
-			if ea.Aliases[j] != eb.Aliases[j] {
-				return false
-			}
 		}
 	}
 	return true
+}
+
+// EntriesEqual includes execution parameters, even when the visible row is unchanged.
+func EntriesEqual(a, b model.Entry) bool {
+	return a.ID == b.ID && a.Title == b.Title && a.Subtitle == b.Subtitle &&
+		a.LaunchTarget == b.LaunchTarget && a.Kind == b.Kind && a.SourceID == b.SourceID &&
+		a.AppID == b.AppID && a.Arguments == b.Arguments && a.WorkingDir == b.WorkingDir && a.RunElevated == b.RunElevated &&
+		a.IconPath == b.IconPath && a.CopyText == b.CopyText && a.PreviewText == b.PreviewText &&
+		a.PluginID == b.PluginID && a.PluginResult == b.PluginResult &&
+		slices.Equal(a.Actions, b.Actions) && slices.Equal(a.Aliases, b.Aliases)
 }
 
 type Update struct {

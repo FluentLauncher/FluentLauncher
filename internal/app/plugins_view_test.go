@@ -284,6 +284,24 @@ func TestPluginsMarketplaceUninstallAndProblems(t *testing.T) {
 	}
 }
 
+func TestMarketplaceCardExposesUninstallWithConfirmation(t *testing.T) {
+	a := newPluginsApp(t)
+	installExample(t, a, "official.echo")
+	a.market.view = 1
+	tt := ui.NewTester(a.settingsView, 1180, 900)
+	uninstallBtn := locales.CommonUninstall() + ": 回显示例"
+	if err := tt.Click(uninstallBtn); err != nil {
+		t.Fatalf("expected uninstall button on installed plugin card: %v", err)
+	}
+	tt.Frame()
+	if !a.isConfirming("plugin.uninstall:official.echo") {
+		t.Fatal("first click on card uninstall should arm confirmation")
+	}
+	if len(a.pluginRepo.Installed()) != 1 {
+		t.Fatal("plugin should not be removed before second confirmation click")
+	}
+}
+
 func TestOfficialCatalogOffersIndependentUpgrade(t *testing.T) {
 	a := newPluginsApp(t)
 	installExample(t, a, "official.echo")

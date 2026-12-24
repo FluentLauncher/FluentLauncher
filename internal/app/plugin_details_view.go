@@ -23,7 +23,12 @@ func (a *App) pluginDetails(c *ui.Context, item plugin.MarketItem) {
 				ui.Text(c, locales.SettingsPluginsVersion(item.ID, item.Manifest().Version)).FontSize(theme.FontSize * 0.9).TextColor(theme.TextMuted).Wrap()
 			}
 		})
-		a.marketInstallButton(c, item)
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			a.marketInstallButton(c, item)
+			if item.Installed != nil {
+				a.marketUninstallButton(c, item)
+			}
+		})
 	})
 	description := item.Description
 	if description == "" {

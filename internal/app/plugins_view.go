@@ -206,6 +206,9 @@ func (a *App) marketPluginCard(c *ui.Context, item plugin.MarketItem) {
 			}
 			compactButton(c, label).Label(label + ": " + item.Name).OnClick(func() { a.openPluginDetails(item.ID) })
 			a.marketInstallButton(c, item)
+			if item.Installed != nil {
+				a.marketUninstallButton(c, item)
+			}
 		})
 		if errMsg := a.market.opErrors[item.ID]; errMsg != "" {
 			ui.Text(c, errMsg).TextColor(theme.Danger).Wrap()
@@ -239,6 +242,37 @@ func (a *App) marketInstallButton(c *ui.Context, item plugin.MarketItem) {
 		return
 	}
 	compactButton(c, locales.MarketUse()).Disabled(!item.Installed.Enabled).OnClick(func() { a.useMarketPlugin(item.ID) })
+}
+
+func (a *App) marketUninstallButton(c *ui.Context, item plugin.MarketItem) {
+	theme := c.Theme()
+	uninstallKey := "plugin.uninstall:" + item.ID
+	confirming := a.isConfirming(uninstallKey)
+	label := locales.CommonUninstall()
+	if confirming {
+		label = locales.SettingsConfirmAgain()
+	}
+	btn := ui.ButtonBase(c).
+		Padding(theme.Space(1.25), theme.Space(2.5)).
+		Radius(theme.Radius).
+		Label(label + ": " + item.Name).
+		Disabled(a.isPluginBusy(item.ID))
+	fg := theme.Danger
+	if confirming {
+		btn.Background(theme.Danger.Alpha(0.18)).Border(1, theme.Danger)
+	} else if btn.Hovered() {
+		btn.Background(theme.Danger.Alpha(0.12)).Border(1, theme.Danger.Alpha(0.5))
+	} else {
+		btn.Background(theme.Surface).Border(1, theme.Border)
+		fg = theme.TextMuted
+	}
+	btn.OnClick(func() {
+		if a.armOrConfirm(uninstallKey) {
+			a.uninstallPlugin(item.ID)
+		}
+	}).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontSize * 0.9).TextColor(fg).SingleLine()
+	})
 }
 
 // Consume transient feedback once, so rebuilding the page does not restart

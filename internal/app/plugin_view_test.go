@@ -493,3 +493,18 @@ func TestPluginViewListKeyboardScrollAndMouseFocus(t *testing.T) {
 		t.Fatalf("after clicking detail button + Down, expected index %d, got %d", prevIdx+1, got)
 	}
 }
+
+func TestSameDetachedViewSlot(t *testing.T) {
+	if sameDetachedViewSlot("settings", "moyu-hub") {
+		t.Fatal("settings window must not be reused when opening a hub view")
+	}
+	if sameDetachedViewSlot("moyu-hub", "settings") {
+		t.Fatal("hub window must not be reused when opening settings")
+	}
+	if !sameDetachedViewSlot("settings", "settings") {
+		t.Fatal("settings window should be reused for settings")
+	}
+	if !sameDetachedViewSlot("moyu-hub", "moyu-reader-toc") {
+		t.Fatal("hub window should be reused for hub/reader alias views")
+	}
+}

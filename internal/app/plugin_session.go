@@ -184,6 +184,13 @@ func (a *App) findPluginViewSession(sessionID string) *pluginViewSession {
 	return nil
 }
 
+func sameDetachedViewSlot(existingViewID, targetViewID string) bool {
+	if existingViewID == targetViewID {
+		return true
+	}
+	return (existingViewID == "settings") == (targetViewID == "settings")
+}
+
 // openPluginView starts a declarative plugin view either inside the launcher
 // panel or directly inside a detached native window.
 func (a *App) openPluginView(pluginID, viewID string, params map[string]string, detached bool) {
@@ -200,10 +207,11 @@ func (a *App) openPluginView(pluginID, viewID string, params map[string]string, 
 		a.closePluginViewSession(a.panelView, false)
 	}
 
-	// If opening detached and a detached window already exists for this plugin, reuse it.
+	// If opening detached and a matching detached window already exists for this
+	// plugin (keeping settings separate from hub/main views), reuse it.
 	if detached && a.pluginWins != nil {
 		for _, existing := range a.pluginWins {
-			if existing.pluginID == pluginID && existing.win != nil {
+			if existing.pluginID == pluginID && existing.win != nil && sameDetachedViewSlot(existing.view.ViewID, viewID) {
 				existing.busy = true
 				if existing.win.IsMinimized() {
 					existing.win.Restore()
@@ -289,6 +297,10 @@ func (a *App) attachDetachedWindow(sess *pluginViewSession) {
 	if sess.view.Title != "" && sess.view.Title != sess.pluginName {
 		title = sess.pluginName + " · " + sess.view.Title
 	}
+	stateKey := "plugin-view:" + sess.pluginID
+	if sess.view.ViewID == "settings" {
+		stateKey += ":settings"
+	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Hidden:            true,
 		Title:             title,
@@ -301,7 +313,7 @@ func (a *App) attachDetachedWindow(sess *pluginViewSession) {
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
 		AlwaysOnTop:       sess.pinned,
-		StateKey:          "plugin-view:" + sess.pluginID,
+		StateKey:          stateKey,
 		Content: ui.View(func(c *ui.Context) {
 			a.detachedPluginWindowView(c, sess)
 		}),

@@ -26,6 +26,7 @@ func (a *App) showWithQuery(initialQuery string) {
 		a.query = ""
 	}
 	a.notice = ""
+	a.expireTransientStatus(time.Now())
 	a.pendingOpen = false
 	a.hideActions()
 	a.input.Focus()
@@ -38,6 +39,7 @@ func (a *App) hidePanel() {
 	a.resultsReady = false
 	a.pendingOpen = false
 	a.composing = false
+	a.clearTransientStatus()
 	a.clearSystemCommandConfirmIfMoved("")
 	if a.queryCancel != nil {
 		a.queryCancel()
@@ -57,6 +59,43 @@ func (a *App) hidePanel() {
 func (a *App) finishPanel() {
 	a.query = ""
 	a.hidePanel()
+}
+
+const transientStatusTTL = 5 * time.Second
+
+func (a *App) setTransientStatus(text string, ttl time.Duration) {
+	if a.transientStatusTimer != nil {
+		a.transientStatusTimer.Stop()
+		a.transientStatusTimer = nil
+	}
+	a.transientStatusGen++
+	gen := a.transientStatusGen
+	a.transientStatus = text
+	if text == "" || ttl <= 0 {
+		a.transientStatusUntil = time.Time{}
+		return
+	}
+	a.transientStatusUntil = time.Now().Add(ttl)
+	a.transientStatusTimer = time.AfterFunc(ttl, func() {
+		a.publishUpdate(func() {
+			if a.transientStatusGen != gen {
+				return
+			}
+			a.transientStatus = ""
+			a.transientStatusUntil = time.Time{}
+			a.transientStatusTimer = nil
+		})
+	})
+}
+
+func (a *App) expireTransientStatus(now time.Time) {
+	if a.transientStatus != "" && !a.transientStatusUntil.IsZero() && !now.Before(a.transientStatusUntil) {
+		a.clearTransientStatus()
+	}
+}
+
+func (a *App) clearTransientStatus() {
+	a.setTransientStatus("", 0)
 }
 
 func (a *App) toggle() {

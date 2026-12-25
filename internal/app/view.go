@@ -71,6 +71,7 @@ func (a *App) view(c *ui.Context) {
 					Placeholder(locales.PanelSearchPlaceholder()).Label(locales.PanelSearchLabel()).OnTextKey(a.searchTextKey)
 				if in.Changed() {
 					a.notice = ""
+					a.clearTransientStatus()
 					a.updateResults()
 				}
 				a.composing = in.Composing()
@@ -207,9 +208,14 @@ func (a *App) row(c *ui.Context, theme *ui.Theme, index int) {
 }
 
 func (a *App) footer(c *ui.Context, theme *ui.Theme) {
+	a.expireTransientStatus(time.Now())
 	parts := []string{}
-	if a.status != "" {
-		parts = append(parts, a.status)
+	status := a.transientStatus
+	if status == "" {
+		status = a.status
+	}
+	if status != "" {
+		parts = append(parts, status)
 	}
 	parts = append(parts, a.statusParts(a.lastBatches)...)
 	if a.mem != "" {

@@ -213,7 +213,7 @@ func (h *pluginHost) Call(ctx context.Context, method string, params json.RawMes
 				h.app.notice = text
 				h.app.settingsNotice = ""
 			} else {
-				h.app.status = text
+				h.app.setTransientStatus(text, transientStatusTTL)
 				h.app.settingsNotice = text
 			}
 			id := ""

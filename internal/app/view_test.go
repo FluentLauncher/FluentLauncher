@@ -423,3 +423,39 @@ func TestRegenerateToolValue(t *testing.T) {
 		}
 	}
 }
+
+func TestTransientStatusExpiresAndClears(t *testing.T) {
+	a := &App{
+		settings:      settings.Default(),
+		settingsDraft: settings.Default(),
+		profiles:      map[string]model.Profile{},
+		status:        "已发现 42 个应用",
+	}
+	defer a.clearTransientStatus()
+
+	a.setTransientStatus("摸鱼助手 · 已导入书籍 · demo", time.Hour)
+	tt := ui.NewTester(a.view, 760, 560)
+	if !tt.HasText("摸鱼助手 · 已导入书籍 · demo") {
+		t.Fatal("transient status not shown in footer")
+	}
+	if tt.HasText("已发现 42 个应用") {
+		t.Fatal("baseline status should yield while transient status is active")
+	}
+
+	// Expired transient status drops automatically on build and falls back to baseline status.
+	a.transientStatusUntil = time.Now().Add(-time.Second)
+	tt.Frame()
+	if a.transientStatus != "" {
+		t.Fatalf("expired transient status was not cleared: %q", a.transientStatus)
+	}
+	if !tt.HasText("已发现 42 个应用") {
+		t.Fatal("baseline status did not return after transient status expired")
+	}
+
+	// Hiding the panel clears any active transient status.
+	a.setTransientStatus("摸鱼助手 · 已导入书籍 · demo", time.Hour)
+	a.hidePanel()
+	if a.transientStatus != "" {
+		t.Fatalf("hidePanel did not clear transient status: %q", a.transientStatus)
+	}
+}

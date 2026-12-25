@@ -91,9 +91,13 @@ type App struct {
 	chosen            int
 	preferredResultID string
 	resultsReady      bool
-	notice            string
-	status            string
-	composing         bool
+	notice               string
+	status               string
+	transientStatus      string
+	transientStatusUntil time.Time
+	transientStatusGen   uint64
+	transientStatusTimer *time.Timer
+	composing            bool
 	settingsError     string
 	settingsNotice    string
 	loading           atomic.Bool
@@ -612,6 +616,9 @@ func (a *App) close() {
 	}
 	if a.diagnosticTimer != nil {
 		a.diagnosticTimer.Stop()
+	}
+	if a.transientStatusTimer != nil {
+		a.transientStatusTimer.Stop()
 	}
 	if a.icons != nil {
 		a.icons.close()

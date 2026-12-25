@@ -296,7 +296,7 @@ func (a *App) retryWorkspaceItem(itemID string) {
 				}
 			}
 			if outcome.Succeeded {
-				a.status = locales.WorkspaceRetryStatus(itemCopy.Name)
+				a.setTransientStatus(locales.WorkspaceRetryStatus(itemCopy.Name), transientStatusTTL)
 			} else {
 				a.notice = locales.WorkspaceRetryFailed(outcome.Error)
 			}
@@ -363,7 +363,7 @@ func (a *App) executePluginAction(entry model.Entry, action model.Action) {
 					a.notice = locales.PanelPluginActionFailed(err.Error())
 					return
 				}
-				a.status = locales.PanelPluginActionDone(action.Title)
+				a.setTransientStatus(locales.PanelPluginActionDone(action.Title), transientStatusTTL)
 			})
 		}()
 		return

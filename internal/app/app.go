@@ -402,6 +402,7 @@ func (a *App) ready() {
 		})
 	})
 	// Attach the window and command callbacks before background plugins start.
+	a.plugins.SetOpenedAtLogin(mygo.App.WasOpenedAtLogin())
 	go func() {
 		if err := a.pluginRepo.Refresh(); err != nil {
 			slog.Warn("plugin scan failed", "err", err)

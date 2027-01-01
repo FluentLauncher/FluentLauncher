@@ -108,7 +108,17 @@ func runFixture() {
 			if registration.Manifest.ID == "vendor.commands.theme" {
 				initialized.Capabilities = append(initialized.Capabilities, "theme")
 			}
+			if registration.Manifest.ID == "vendor.commands.host" {
+				initialized.Capabilities = append(initialized.Capabilities, "hostServices.v1")
+			}
 			result = initialized
+		case "configureHost":
+			file, err := os.OpenFile(filepath.Join(registration.Directory, "configure_host.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				return
+			}
+			_, _ = file.Write(append(req.Params, '\n'))
+			_ = file.Close()
 		case "setTheme":
 			tmp := filepath.Join(registration.Directory, "theme.tmp")
 			if err := os.WriteFile(tmp, req.Params, 0600); err != nil {

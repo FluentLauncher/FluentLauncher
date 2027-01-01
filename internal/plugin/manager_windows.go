@@ -65,6 +65,8 @@ type Manager struct {
 	onSessionClosed   func(pluginID string)
 	theme             *protocol.Theme
 	hostFactory       func(protocol.Registration) HostProvider
+	openedAtLogin     bool
+	loginStartupDone  bool
 }
 
 // SetHostProvider must be called during startup, before plugins are queried.
@@ -72,6 +74,14 @@ func (m *Manager) SetHostProvider(factory func(protocol.Registration) HostProvid
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.hostFactory = factory
+}
+
+// SetOpenedAtLogin records whether the launcher started at Windows login so
+// only the initial background startup passes openedAtLogin to plugins.
+func (m *Manager) SetOpenedAtLogin(openedAtLogin bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.openedAtLogin = openedAtLogin
 }
 
 func (m *Manager) newClient(registration protocol.Registration) *Client {
@@ -141,7 +151,12 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 		}
 	}
 	var autoStart []string
+	loginAutoStart := false
 	if !m.disposed {
+		if m.openedAtLogin && !m.loginStartupDone {
+			loginAutoStart = true
+			m.loginStartupDone = true
+		}
 		for _, registration := range m.installed {
 			id := registration.Manifest.ID
 			if registration.Manifest.BackgroundStartup &&
@@ -158,12 +173,12 @@ func (m *Manager) Configure(installed []protocol.Registration, options settings.
 		go m.closeSession(item, true)
 	}
 	for _, id := range autoStart {
-		go m.startBackground(id)
+		go m.startBackground(id, loginAutoStart)
 	}
 	m.commandsChanged()
 }
 
-func (m *Manager) startBackground(id string) {
+func (m *Manager) startBackground(id string, openedAtLogin bool) {
 	m.mu.Lock()
 	if m.disposed || m.replacing[id] || m.paused[id] || !containsFold(m.options.EnabledIDs, id) {
 		m.mu.Unlock()
@@ -179,6 +194,7 @@ func (m *Manager) startBackground(id string) {
 		return
 	}
 	sess := &session{client: m.newClient(registration)}
+	sess.client.openedAtLogin = openedAtLogin
 	if m.theme != nil {
 		sess.client.SetTheme(*m.theme)
 	}

@@ -14,12 +14,13 @@ type HostService struct {
 }
 
 type HostConfiguration struct {
-	APIVersion  int           `json:"apiVersion"`
-	HostVersion string        `json:"hostVersion"`
-	Locale      string        `json:"locale"`
-	DataDir     string        `json:"dataDir"`
-	CacheDir    string        `json:"cacheDir"`
-	Services    []HostService `json:"services"`
+	APIVersion    int           `json:"apiVersion"`
+	HostVersion   string        `json:"hostVersion"`
+	Locale        string        `json:"locale"`
+	DataDir       string        `json:"dataDir"`
+	CacheDir      string        `json:"cacheDir"`
+	OpenedAtLogin bool          `json:"openedAtLogin,omitempty"`
+	Services      []HostService `json:"services"`
 }
 
 // A provider belongs to one immutable registration and process session. The

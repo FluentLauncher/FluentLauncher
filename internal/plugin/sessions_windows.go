@@ -23,7 +23,7 @@ func (m *Manager) Restart(id string) {
 	m.mu.Unlock()
 	// No history: a restart is a clean slate, including the page's numbers.
 	m.closeSession(item, false)
-	go m.startBackground(id)
+	go m.startBackground(id, false)
 	m.commandsChanged()
 }
 
@@ -132,7 +132,7 @@ func (m *Manager) ReplacePackage(id string, apply func() ([]protocol.Registratio
 	// A failed upgrade restores the old registration. A running background
 	// plugin needs to resume without waiting for the next search.
 	if err == nil || item.session != nil {
-		go m.startBackground(id)
+		go m.startBackground(id, false)
 	}
 	m.commandsChanged()
 	return err

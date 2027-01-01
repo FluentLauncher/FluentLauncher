@@ -18,7 +18,7 @@ Manifest 新增可选 `icon`、`author`、`homepage`、`usage`；原有 `descrip
 
 帧协议仍为四字节大端长度加 UTF-8 JSON-RPC 2.0，单帧上限 4 MiB。旧 `query` / `execute`、主题、命令和活动状态保持兼容。
 
-新插件在 Manifest 声明需要使用的服务，并通过 SDK 的可选 `HostAware` 接入。SDK 在 initialize 响应声明 `hostServices.v1`；新宿主只向声明该能力的插件发送 `configureHost`。其中包含 API 版本、宿主版本、语言、插件数据目录、缓存目录及可用服务的名称和版本。
+新插件在 Manifest 声明需要使用的服务，并通过 SDK 的可选 `HostAware` 接入。SDK 在 initialize 响应声明 `hostServices.v1`；新宿主只向声明该能力的插件发送 `configureHost`。其中包含 API 版本、宿主版本、语言、插件数据目录、缓存目录、可用服务的名称和版本，以及可选的 `openedAtLogin`（仅当宿主随系统登录自启并首次后台拉起插件时为 `true`）。
 
 ```json
 {

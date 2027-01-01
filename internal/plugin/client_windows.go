@@ -60,6 +60,7 @@ type Client struct {
 	hostReady        atomic.Bool
 	interactiveCount atomic.Int32
 	desktopWidget    bool
+	openedAtLogin    bool
 	querying         atomic.Bool
 	settingsEvents   atomic.Bool
 	capsMu           sync.RWMutex
@@ -507,6 +508,10 @@ func (c *Client) startLocked(ctx context.Context) error {
 		if err != nil {
 			c.stopLocked()
 			return err
+		}
+		if c.openedAtLogin {
+			configuration.OpenedAtLogin = true
+			c.openedAtLogin = false
 		}
 		c.hostReady.Store(true)
 		if _, err := c.requestLocked(ctx, "configureHost", reqInitialize, configuration, handshakeTimeout); err != nil {
